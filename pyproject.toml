@@ -68,6 +68,10 @@ product = "Open IPTV Player"
 company = "open-iptv-player contributors"
 copyright = "MIT licence"
 
+[tool.flet.splash]  # used where flet build supports a splash (mobile, web); same plum as the theme
+color = "#1C1220"
+dark_color = "#1C1220"
+
 [tool.flet.app]
 path = "src"
 module = "main"  # src/main.py; flet build needs a file at the app root
