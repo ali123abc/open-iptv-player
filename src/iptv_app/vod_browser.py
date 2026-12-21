@@ -89,11 +89,17 @@ class VodBrowser:
             if self.category_id is not None:
                 await self.open_category(self.category_id)
             return
-        hits = await self.catalogue.search(text, kinds=[self.kind], limit=SEARCH_LIMIT)
+        if self.language.enabled and not self.categories:
+            await self.load_categories()
+        # Over-fetch while filtering, so hidden matches don't leave the list short.
+        limit = SEARCH_LIMIT * (3 if self.language.enabled else 1)
+        hits = await self.catalogue.search(text, kinds=[self.kind], limit=limit)
         allowed = {c.category_id for c in self.categories}
         self.items = [
-            i for i in self._keep(hits) if not self.language.enabled or i.category_id in allowed
-        ]
+            i
+            for i in self._keep(hits)
+            if not self.language.enabled or i.category_id in allowed or i.category_id is None
+        ][:SEARCH_LIMIT]
         self.has_more = False
 
     def _keep(self, items: Sequence[Item]) -> list[Movie | Series]:

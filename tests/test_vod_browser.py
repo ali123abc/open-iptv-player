@@ -53,6 +53,23 @@ async def test_language_filter_hides_categories_and_titles(
     assert [m.stream_id for m in b.items] == [4]
 
 
+async def test_search_before_categories_and_without_a_category(
+    cat: Catalogue, client: XtreamClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(vod_browser, "SEARCH_LIMIT", 1)
+    loose = Movie(stream_id=9, name="Demo Heist Loose")  # no category
+    await cat.store("movie", CATEGORIES, {**MOVIES, "1": [*MOVIES["1"], loose]})
+    b = VodBrowser(cat, client, "movie")
+    await b.load_more()  # nothing open yet
+    await b.search(" ")
+    assert b.items == []
+    await b.search("heist")  # categories load on demand; result capped after filtering
+    assert len(b.items) == 1 and b.items[0].stream_id in {1, 9}
+    monkeypatch.setattr(vod_browser, "SEARCH_LIMIT", 10)
+    await b.search("heist")
+    assert {m.stream_id for m in b.items} == {1, 9}
+
+
 async def test_filter_off_shows_everything(cat: Catalogue, client: XtreamClient) -> None:
     await cat.store("movie", CATEGORIES, MOVIES)
     b = VodBrowser(cat, client, "movie", CatalogueFilter(enabled=False))
@@ -88,6 +105,7 @@ async def test_series_sync_from_server(
     )
     b = VodBrowser(cat, client, "series")
     assert await b.refresh_if_stale() is None
+    assert [c.category_id for c in b.categories] == ["20"]
     await b.open_category("20")
     assert isinstance(b.items[0], Series) and b.items[0].series_id == 701
     calls = len(api.calls)
@@ -101,6 +119,15 @@ async def test_rejected_account_message(
     api.get("/player_api.php").respond(status_code=status)
     error = await VodBrowser(cat, client, "movie").refresh_if_stale()
     assert error is not None and "expired" in error
+
+
+@pytest.mark.parametrize("response", [httpx.Response(500), httpx.Response(200, content=b"<html>")])
+async def test_server_errors_keep_saved_list(
+    cat: Catalogue, client: XtreamClient, api: respx.MockRouter, response: httpx.Response
+) -> None:
+    api.get("/player_api.php").mock(return_value=response)
+    error = await VodBrowser(cat, client, "series").refresh_if_stale()
+    assert error == "Couldn't update the series list. Showing the saved list."
 
 
 async def test_failed_sync_keeps_saved_list_and_log_is_clean(
