@@ -50,6 +50,10 @@ make run         # run the app (needs a display)
 - PR titles and commits use Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`,
   `refactor:`, `ci:`, `chore:`). release-please builds versions and changelogs from them.
 - Write or update tests first for core changes. New API calls need a fixture and a test.
+- Before opening a PR (and after addressing review feedback), run the reviewer subagents
+  in `.claude/agents/` on the branch and fix every blocking finding:
+  `security-reviewer` and `test-reviewer` always, `xtream-quirks-reviewer` whenever
+  `src/` changed. Run them in parallel and paste each verdict line into the PR.
 - Fill in the PR template, including how you verified the change.
 - Do not add dependencies without saying why in the PR description.
 - Do not edit `CHANGELOG.md` by hand.
@@ -74,7 +78,8 @@ make run         # run the app (needs a display)
 
 ## Definition of done
 
-`make check` passes locally and in CI, acceptance criteria in the issue are met and ticked,
+`make check` passes locally and in CI, the reviewer subagents report no blocking
+findings, acceptance criteria in the issue are met and ticked,
 docs or ADRs updated if behaviour or architecture changed, no secrets in the diff.
 
 ## Layout
@@ -85,4 +90,5 @@ src/iptv_app/    main.py (Flet entry point); screens arrive in milestones 2-4
 tests/           unit tests; fixtures/ holds fake API responses
 docs/            plan.md, adr/
 .claude/skills/  project skills: new-adr, add-xtream-endpoint
+.claude/agents/  reviewer subagents: security, test, xtream-quirks
 ```
