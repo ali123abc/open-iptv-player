@@ -42,6 +42,8 @@ first, iOS later, built largely by AI agents through GitHub with a human merging
 - `CLAUDE.md` holds the rules every agent follows; `make check` is the single gate.
 - Issues use the *Agent task* template: goal, acceptance criteria, files, out of scope.
 - `@claude` on an issue or PR runs the Claude Code GitHub Action (`claude.yml`).
+- Before opening a PR, agents run the reviewer subagents in `.claude/agents/`
+  (security, tests, Xtream quirks) and fix blocking findings.
 - Every PR gets CI plus an automated Claude review (`claude-review.yml`).
 - Labels route work: `agent-ready`, `needs-human`, `good-first-issue`.
 - Architecture changes need an ADR in the same PR.

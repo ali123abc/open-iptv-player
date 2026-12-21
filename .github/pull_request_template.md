@@ -7,6 +7,7 @@ Closes #
 - [ ] `make check` passes
 - [ ] Tests added or updated
 - [ ] Tried in the running app (UI changes only)
+- [ ] Reviewer subagents (AI-written PRs): paste the verdict lines, e.g. `SECURITY: PASS`
 
 ## Checklist
 
