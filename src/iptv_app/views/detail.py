@@ -17,10 +17,10 @@ Star = Callable[[], Awaitable[bool]]  # toggles; returns whether it is a favouri
 
 def _poster(src: str | None) -> ft.Control:
     placeholder = ft.Container(
-        ft.Icon(ft.Icons.MOVIE, size=64, color=ft.Colors.GREY_600),
+        ft.Icon(ft.Icons.MOVIE, size=64, color=ft.Colors.ON_SURFACE_VARIANT),
         width=220,
         height=330,
-        bgcolor=ft.Colors.GREY_900,
+        bgcolor=ft.Colors.SURFACE_CONTAINER,
         alignment=ft.Alignment.CENTER,
     )
     if not src:
@@ -39,9 +39,9 @@ class _DetailView(ft.Container):
             await self.toggle_star()
 
         self.poster = ft.Container(_poster(None))
-        self.facts = ft.Text(color=ft.Colors.GREY_400)
+        self.facts = ft.Text(color=ft.Colors.ON_SURFACE_VARIANT)
         self.plot = ft.Text(selectable=True)
-        self.message = ft.Text(color=ft.Colors.AMBER_300, visible=False)
+        self.message = ft.Text(color=ft.Colors.TERTIARY, visible=False)
         self.actions = ft.Column(expand=True, scroll=ft.ScrollMode.AUTO)
         self.loading = ft.ProgressBar()
         self.on_star: Star | None = None

@@ -19,7 +19,7 @@ def sign_in_view(on_signed_in: Callable[[Credentials], Awaitable[None]]) -> ft.C
     server = ft.TextField(label="Server URL", hint_text="http://host:8080", width=400)
     username = ft.TextField(label="Username", width=400, autocorrect=False)
     password = ft.TextField(label="Password", password=True, can_reveal_password=True, width=400)
-    warning = ft.Text(HTTP_WARNING, color=ft.Colors.AMBER, width=400, size=12, visible=False)
+    warning = ft.Text(HTTP_WARNING, color=ft.Colors.TERTIARY, width=400, size=12, visible=False)
     status = ft.Text(width=400)
     button = ft.Button("Sign in")
 
@@ -43,7 +43,7 @@ def sign_in_view(on_signed_in: Callable[[Credentials], Awaitable[None]]) -> ft.C
         button.update()
         if result.error:
             status.value = result.error
-            status.color = ft.Colors.RED_300
+            status.color = ft.Colors.ERROR
             status.update()
             return
         await on_signed_in(creds)
