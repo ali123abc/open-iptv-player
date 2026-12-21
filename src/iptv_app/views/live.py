@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 
 import flet as ft
 
-from iptv_app.guide_service import Guide, NowNext
+from iptv_app.guide_service import Guide, NowNext, clock_time
 from iptv_app.live_browser import FAVOURITES, RECENT, LiveBrowser
 from iptv_app.theme import metrics
 from iptv_app.views.parts import (
@@ -21,7 +21,9 @@ from iptv_app.views.parts import (
 )
 from iptv_core.models import LiveChannel
 
-ROW_HEIGHT = 64
+clock = time.time  # replaced in tests
+ROW_HEIGHT = 84  # with the gap below
+PROGRESS_WIDTH = 120
 SEARCH_DELAY = 0.25  # seconds of quiet typing before searching
 NO_MATCH = "No channels match."
 NO_FAVOURITES = "No favourites yet. Click the star next to a channel to add it here."
@@ -29,15 +31,18 @@ NO_RECENT = "Channels you watch will show here."
 
 
 def _logo(channel: LiveChannel) -> ft.Control:
-    placeholder = ft.Icon(ft.Icons.LIVE_TV, size=28, color=ft.Colors.ON_SURFACE_VARIANT)
-    if not channel.stream_icon:
-        return ft.Container(placeholder, width=48, alignment=ft.Alignment.CENTER)
-    return ft.Image(
-        src=channel.stream_icon,
-        width=48,
-        height=40,
-        fit=ft.BoxFit.CONTAIN,
-        error_content=placeholder,
+    """Every logo sits in the same box, so names line up whatever the provider sends."""
+    placeholder = ft.Icon(ft.Icons.LIVE_TV, size=24, color=ft.Colors.ON_SURFACE_VARIANT)
+    return ft.Container(
+        ft.Image(src=channel.stream_icon, fit=ft.BoxFit.CONTAIN, error_content=placeholder)
+        if channel.stream_icon
+        else placeholder,
+        width=64,
+        height=48,
+        alignment=ft.Alignment.CENTER,
+        bgcolor=ft.Colors.SURFACE_DIM,
+        border_radius=metrics().radius_small,
+        clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
     )
 
 
@@ -179,36 +184,61 @@ class LiveView(ft.Container):
             self._show_channels()  # drawn from state when the list is shown again
             await self.on_play(channel)
 
-        trailing = None
+        star = None
         if self.browser.favourites is not None:
             starred = channel.stream_id in self.browser.favourite_ids
-            trailing = ft.IconButton(
+            star = ft.IconButton(
                 ft.Icons.STAR if starred else ft.Icons.STAR_BORDER,
+                icon_color=ft.Colors.PRIMARY if starred else ft.Colors.ON_SURFACE_VARIANT,
                 tooltip="Remove from favourites" if starred else "Add to favourites",
                 on_click=self._star_clicked(channel),
             )
+        info = self._now.get(channel.name)
+        # The guide is only looked up now and then: leave out a programme that has ended.
+        now = info.now if info and info.now and info.now.stop > clock() else None
+        trailing = [self._progress(info)] if info and now else []
         return ft.ListTile(
             leading=_logo(channel),
-            title=ft.Text(channel.name, no_wrap=True),
-            subtitle=self._on_now(channel.name),
-            trailing=trailing,
+            title=ft.Text(
+                channel.name,
+                theme_style=ft.TextThemeStyle.TITLE_MEDIUM,
+                no_wrap=True,
+                overflow=ft.TextOverflow.ELLIPSIS,
+            ),
+            subtitle=ft.Text(
+                now.title,
+                color=ft.Colors.ON_SURFACE_VARIANT,
+                no_wrap=True,
+                overflow=ft.TextOverflow.ELLIPSIS,
+            )
+            if now
+            else None,
+            trailing=ft.Row([*trailing, *([star] if star else [])], tight=True),
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
+            # A tile keeps its content at the top of a taller row, so pad it to the middle.
+            min_vertical_padding=16 if now else 27,
+            margin=ft.Margin.only(bottom=metrics().gap_small),
             on_click=play,
         )
 
-    def _on_now(self, name: str) -> ft.Control | None:
-        info = self._now.get(name)
-        if info is None or info.now is None:
-            return None
+    def _progress(self, info: NowNext) -> ft.Control:
+        assert info.now is not None
+        until = clock_time(info.now.stop)
         return ft.Column(
             [
                 ft.Text(
-                    info.now.title,
+                    f"Until {until}" if until else "",
                     theme_style=ft.TextThemeStyle.BODY_SMALL,
                     color=ft.Colors.ON_SURFACE_VARIANT,
-                    no_wrap=True,
                 ),
-                ft.ProgressBar(value=info.progress(time.time()), bar_height=3, width=160),
+                ft.ProgressBar(
+                    value=info.progress(clock()),
+                    width=PROGRESS_WIDTH,
+                    bgcolor=ft.Colors.OUTLINE_VARIANT,
+                    border_radius=metrics().gap_tiny,
+                ),
             ],
+            alignment=ft.MainAxisAlignment.CENTER,
             spacing=metrics().gap_tiny,
         )
 
