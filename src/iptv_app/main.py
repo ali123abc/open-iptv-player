@@ -199,7 +199,9 @@ class App:
         self.detail_view = None  # Back returns to the channel list
         if self.client is not None:
             await self.play(
-                channel.name, self.client.live_url(channel.stream_id, self.settings.live_format)
+                channel.name,
+                self.client.live_url(channel.stream_id, self.settings.live_format),
+                live=True,
             )
             self._stop_player_guide()
             player = self.streams.current
@@ -239,12 +241,12 @@ class App:
         self.show(view)
         await view.start()
 
-    async def play(self, title: str, url: str) -> None:
+    async def play(self, title: str, url: str, live: bool = False) -> None:
         self._stop_player_guide()  # a line still on its way belongs to the old stream
 
         async def start() -> PlayerView:
             # Runs only after the previous stream has been released.
-            player = PlayerView(title, url, on_back=self.back_from_player)
+            player = PlayerView(title, url, on_back=self.back_from_player, live=live)
             self.show(player)
             return player
 

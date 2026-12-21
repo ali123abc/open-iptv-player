@@ -128,11 +128,11 @@ def test_player_shows_and_hides_the_guide_line() -> None:
         return None
 
     player = PlayerView("Demo News", "http://xtream.example.invalid/live/x.ts", back)
-    assert not player.guide.visible
+    assert not any(g.visible for g in player.guides)
     player.show_guide("Now: Demo")  # off-screen: must not raise
-    assert player.guide.visible and player.guide.value == "Now: Demo"
+    assert [(g.visible, g.value) for g in player.guides] == [(True, "Now: Demo")] * 2
     player.show_guide("")
-    assert not player.guide.visible
+    assert not any(g.visible for g in player.guides)
 
 
 async def test_line_goes_only_to_the_player_still_showing(store: GuideStore) -> None:

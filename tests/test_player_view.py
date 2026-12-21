@@ -1,0 +1,120 @@
+"""The player screen off-screen: its controls, error card and release."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any, cast
+
+import flet as ft
+import flet_video as fv  # type: ignore[import-untyped]
+import pytest
+
+from iptv_app.main import App
+from iptv_app.playback import OneStream
+from iptv_app.views.player import PlayerView
+from iptv_core import XtreamClient
+from iptv_core.models import LiveChannel, Movie
+from iptv_core.settings import Settings
+
+URL = "http://xtream.example.invalid/live/demo_user/demo_pass/1.ts"
+NORMAL, FULLSCREEN = fv.VideoControlsMode.NORMAL, fv.VideoControlsMode.FULLSCREEN
+
+
+def _player(live: bool = False) -> tuple[PlayerView, list[str]]:
+    went_back: list[str] = []
+
+    async def back() -> None:
+        went_back.append("back")
+
+    return PlayerView("Demo News", URL, back, live=live), went_back
+
+
+@pytest.mark.parametrize("mode", [NORMAL, FULLSCREEN])
+def test_only_movies_and_episodes_can_be_moved_through(mode: fv.VideoControlsMode) -> None:
+    for live in (True, False):
+        controls = _player(live)[0].video.controls[mode]
+        assert controls.display_seek_bar is not live
+        positions = [
+            c for c in controls.bottom_button_bar if isinstance(c, fv.VideoPositionIndicator)
+        ]
+        assert bool(positions) is not live
+        badges = [c.content for c in controls.bottom_button_bar if isinstance(c, ft.Container)]
+        assert [b.value for b in badges if isinstance(b, ft.Text)] == (["Live"] if live else [])
+        assert controls.seek_bar_position_color == ft.Colors.PRIMARY
+        assert controls.volume_bar_active_color == ft.Colors.ON_SURFACE
+
+
+async def test_back_is_in_the_window_controls() -> None:
+    player, went_back = _player()
+    button = player.video.controls[NORMAL].top_button_bar[0]
+    assert isinstance(button, ft.IconButton)
+    await cast(Any, button.on_click)(None)
+    assert went_back == ["back"]
+    # Leaving from full screen would strand its window, so there is no Back there.
+    top = player.video.controls[FULLSCREEN].top_button_bar
+    assert not any(isinstance(c, ft.IconButton) for c in top)
+
+
+def test_each_set_of_controls_has_its_own_guide_line() -> None:
+    player, _ = _player()
+    for mode, guide in zip((NORMAL, FULLSCREEN), player.guides, strict=True):
+        heading = player.video.controls[mode].top_button_bar[-1]
+        assert heading.content.controls == [heading.content.controls[0], guide]
+        assert heading.content.controls[0].value == "Demo News"
+        assert heading.max_width  # long titles are cut short inside the bar
+
+
+async def test_error_card_explains_and_goes_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ft.Container, "update", lambda self: None)  # not on a page
+    player, went_back = _player()
+    assert not player.error_card.visible
+    player.video.on_error(SimpleNamespace(data=f"Failed to open {URL}"))
+    assert player.error_card.visible
+    assert "couldn't be played" in player.error.value and "demo_pass" not in player.error.value
+    button = cast(ft.Column, player.error_card.content).controls[-1]
+    assert isinstance(button, ft.FilledButton)
+    await cast(Any, button.on_click)(None)
+    assert went_back == ["back"]
+
+
+async def test_release_stops_and_drops_the_stream(monkeypatch: pytest.MonkeyPatch) -> None:
+    stopped: list[bool] = []
+
+    async def stop(self: fv.Video) -> None:
+        stopped.append(True)
+
+    monkeypatch.setattr(fv.Video, "stop", stop)
+    monkeypatch.setattr(PlayerView, "page", None)
+    player, _ = _player()
+    await player.release()
+    assert stopped == [True] and player.video.playlist == [] and player.content is None
+
+
+async def test_app_plays_channels_as_live_and_releases_on_back(
+    client: XtreamClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    released: list[str] = []
+    shown: list[object] = []
+
+    async def release(self: PlayerView) -> None:
+        released.append(self.title)
+
+    monkeypatch.setattr(PlayerView, "release", release)
+    app = App.__new__(App)  # the real one needs a page
+    app.client, app.settings, app.streams = client, Settings(), OneStream()
+    app.guide = app._player_guide_task = app.detail_view = None
+    app.home = ft.Row()
+    monkeypatch.setattr(app, "show", shown.append)
+
+    def seek_bars() -> set[bool]:
+        player = shown[-1]
+        assert isinstance(player, PlayerView) and app.streams.current is player
+        return {c.display_seek_bar for c in player.video.controls.values()}
+
+    await app.play_channel(LiveChannel(stream_id=1, name="Demo News"))
+    assert seek_bars() == {False}
+    await app.play("Demo Film", client.movie_url(Movie(stream_id=2, name="Demo Film")))
+    assert seek_bars() == {True} and released == ["Demo News"]
+    await app.back_from_player()
+    assert released == ["Demo News", "Demo Film"]
+    assert app.streams.current is None and shown[-1] is app.home
