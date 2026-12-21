@@ -153,6 +153,13 @@ async def test_no_favourites_store_means_no_favourites_entry(
     assert await b.toggle_favourite(LiveChannel(stream_id=1, name="Demo")) is False
 
 
+def _star(row: ft.Control) -> ft.IconButton:
+    assert isinstance(row, ft.ListTile) and isinstance(row.trailing, ft.Row)
+    star = row.trailing.controls[-1]
+    assert isinstance(star, ft.IconButton)
+    return star
+
+
 async def test_view_stars_and_empty_favourites_hint(
     cat: Catalogue, client: XtreamClient, tmp_path: Path
 ) -> None:
@@ -176,8 +183,7 @@ async def test_view_stars_and_empty_favourites_hint(
         tiles = [t for t in view.categories.controls if isinstance(t, ft.ListTile)]
         assert [t.selected for t in tiles] == [False, True]  # Favourites, then the open one
         row = view.channels.controls[0]
-        assert isinstance(row, ft.ListTile) and isinstance(row.trailing, ft.IconButton)
-        assert row.trailing.icon == ft.Icons.STAR_BORDER
+        assert _star(row).icon == ft.Icons.STAR_BORDER
 
         await view._open(live_browser.FAVOURITES)
         assert view.message.value == views_live.NO_FAVOURITES
@@ -185,8 +191,7 @@ async def test_view_stars_and_empty_favourites_hint(
         await view._open(live_browser.FAVOURITES)
         assert view.message.value == ""
         row = view.channels.controls[0]
-        assert isinstance(row, ft.ListTile) and isinstance(row.trailing, ft.IconButton)
-        assert row.trailing.icon == ft.Icons.STAR
+        assert _star(row).icon == ft.Icons.STAR
     finally:
         favs.close()
 
@@ -233,9 +238,9 @@ async def test_star_button_and_saved_start_category(
         await view._show_categories()
         assert view.browser.category_id == live_browser.FAVOURITES
         row = view.channels.controls[0]
-        assert isinstance(row, ft.ListTile) and isinstance(row.trailing, ft.IconButton)
-        assert row.trailing.on_click is not None
-        await row.trailing.on_click(None)  # type: ignore[arg-type, func-returns-value, misc]
+        star = _star(row)
+        assert star.on_click is not None
+        await star.on_click(None)  # type: ignore[arg-type, func-returns-value, misc]
         assert view.channels.controls == []
         assert view.message.value == views_live.NO_FAVOURITES
         await view._open("1")

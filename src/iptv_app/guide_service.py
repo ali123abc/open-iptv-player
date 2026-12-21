@@ -30,6 +30,17 @@ class NowNext:
         return min(1.0, max(0.0, (at - self.now.start) / (self.now.stop - self.now.start)))
 
 
+def clock_time(at: float) -> str:
+    """``at`` as local ``19:00``, or empty when the guide's time is nonsense.
+
+    Windows refuses years past 3000, and one bad row must not stop the others (rule 6).
+    """
+    try:
+        return time.strftime("%H:%M", time.localtime(at))
+    except (OSError, OverflowError, ValueError):
+        return ""
+
+
 def guide_line(info: NowNext | None) -> str:
     """One line for the player: ``Now: News · Next 19:00 Weather``; empty without data."""
     if info is None:
@@ -38,8 +49,8 @@ def guide_line(info: NowNext | None) -> str:
     if info.now is not None:
         parts.append(f"Now: {info.now.title}")
     if info.next is not None:
-        start = time.strftime("%H:%M", time.localtime(info.next.start))
-        parts.append(f"Next {start}: {info.next.title}")
+        label = f"Next {clock_time(info.next.start)}".rstrip()
+        parts.append(f"{label}: {info.next.title}")
     return "  ·  ".join(parts)
 
 
