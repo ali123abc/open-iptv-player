@@ -258,6 +258,21 @@ def test_series_info_dict_shapes() -> None:
     assert [e.id for e in info.episodes_in(3)] == [8, 9]
 
 
+@pytest.mark.parametrize(
+    ("episodes", "expected"),
+    [
+        ([{"id": 1, "season": 1}, {"id": 2, "season": "2"}], {1: [1], 2: [2]}),
+        ({"1": {"id": 3}}, {1: [3]}),
+        ({"1": None, "2": "x"}, {}),
+    ],
+)
+def test_series_info_flat_and_odd_episode_shapes(
+    episodes: object, expected: dict[int, list[int]]
+) -> None:
+    info = SeriesInfo.model_validate({"episodes": episodes})
+    assert {n: [e.id for e in eps] for n, eps in info.episodes.items()} == expected
+
+
 async def test_series_info_rejected_login(client: XtreamClient, api: respx.MockRouter) -> None:
     api.get("/player_api.php").respond(401)
     with pytest.raises(AuthError):

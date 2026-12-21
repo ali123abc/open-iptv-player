@@ -197,9 +197,9 @@ def _as_int(value: Any, default: int | None = 0) -> int | None:
 
 
 def _rows(value: Any) -> list[Any]:
-    """A season's episodes: a list, or a dict of rows keyed by position."""
+    """A season's episodes: a list, a dict of rows keyed by position, or one row."""
     if isinstance(value, dict):
-        return list(value.values())
+        return [value] if "id" in value else list(value.values())
     return value if isinstance(value, list) else [value]
 
 
