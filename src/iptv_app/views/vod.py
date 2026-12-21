@@ -89,6 +89,7 @@ class VodView(ft.Container):
         )
         self.progress = ft.ProgressBar(visible=False)
         self.retry = try_again_button(self._refresh)
+        self.clear = ft.TextButton("Clear search", visible=False, on_click=self._clear_search)
         self.search_box = search_field(f"Search {self.noun}", self._on_search_change)
         header = section_header(
             self.noun.capitalize(),
@@ -102,7 +103,7 @@ class VodView(ft.Container):
         body = ft.Row(
             [
                 ft.Container(ft.Column([self.categories, self.hidden]), width=CATEGORY_WIDTH),
-                ft.Column([self.message, self.retry, self.grid], expand=True),
+                ft.Column([self.message, self.retry, self.clear, self.grid], expand=True),
             ],
             expand=True,
         )
@@ -208,6 +209,7 @@ class VodView(ft.Container):
         if self.browser.has_more:
             tiles.append(ft.TextButton("Show more", on_click=self._more))
         self.grid.controls = tiles
+        self.clear.visible = bool(self.search_box.value) and not self.browser.items
         none = f"No {self.noun} match."
         empty = f"No favourite {self.noun} yet. Open one and click its star to add it here."
         if self.search_box.value and not self.browser.items:
@@ -256,6 +258,14 @@ class VodView(ft.Container):
         if self._sync_task and not self._sync_task.done():
             return  # already updating
         self._sync_task = asyncio.create_task(self._sync(force=True))
+
+    async def _clear_search(self, _: ft.Event[ft.TextButton]) -> None:
+        if self._search_task:
+            self._search_task.cancel()
+        self.search_box.value = ""
+        await self.browser.search("")
+        self._show_items()
+        self._redraw()
 
     async def _on_search_change(self, _: ft.Event[ft.TextField]) -> None:
         if self._search_task:

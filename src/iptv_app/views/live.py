@@ -77,6 +77,7 @@ class LiveView(ft.Container):
         self.message = ft.Text(color=ft.Colors.ON_SURFACE_VARIANT)
         self.progress = ft.ProgressBar(visible=False)
         self.retry = try_again_button(self._refresh)
+        self.clear = ft.TextButton("Clear search", visible=False, on_click=self._clear_search)
         self.search_box = search_field("Search channels", self._on_search_change)
 
         async def sign_out(_: ft.Event[ft.IconButton]) -> None:
@@ -96,7 +97,7 @@ class LiveView(ft.Container):
         body = ft.Row(
             [
                 ft.Container(self.categories, width=CATEGORY_WIDTH),
-                ft.Column([self.message, self.retry, self.channels], expand=True),
+                ft.Column([self.message, self.retry, self.clear, self.channels], expand=True),
             ],
             expand=True,
         )
@@ -176,6 +177,7 @@ class LiveView(ft.Container):
         if self.browser.has_more:
             rows.append(ft.TextButton("Show more", on_click=self._more))
         self.channels.controls = rows
+        self.clear.visible = bool(self.search_box.value) and not self.browser.channels
         self._want_guide()
         hints = (NO_MATCH, NO_FAVOURITES, NO_RECENT)
         if self.search_box.value and not self.browser.channels:
@@ -346,6 +348,14 @@ class LiveView(ft.Container):
         if self.progress.visible:
             return  # already updating
         await self._sync(force=True)
+
+    async def _clear_search(self, _: ft.Event[ft.TextButton]) -> None:
+        if self._search_task:
+            self._search_task.cancel()
+        self.search_box.value = ""
+        await self.browser.search("")
+        self._show_channels()
+        self.update()
 
     async def _on_search_change(self, _: ft.Event[ft.TextField]) -> None:
         if self._search_task:
