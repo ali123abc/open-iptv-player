@@ -1,0 +1,180 @@
+"""Stored guide (EPG): download an XMLTV file, keep a short window, answer now/next.
+
+The guide is optional and never blocks playback (rule 6). ``refresh`` raises
+``GuideError`` for any failure, with a message safe to log (the URL is redacted, as an
+XMLTV URL can carry an account's credentials). ``now_next`` never raises: an unknown
+channel or an empty store gives ``(None, None)``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import sqlite3
+import tempfile
+import threading
+import time
+from collections.abc import Callable, Mapping
+from datetime import timedelta
+from pathlib import Path
+from typing import IO, Any
+
+import httpx
+from platformdirs import user_data_path
+
+from iptv_core.epg import ChannelMatcher, GuideChannel, GuideError, Programme, parse_xmltv
+from iptv_core.redact import redact
+
+APP_NAME = "open-iptv-player"
+GUIDE_TTL = timedelta(hours=6)
+KEEP_PAST = timedelta(hours=2)
+KEEP_AHEAD = timedelta(days=2)
+
+_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS channels (id TEXT PRIMARY KEY, names TEXT NOT NULL);"
+    "CREATE TABLE IF NOT EXISTS programmes (channel_id TEXT NOT NULL, start REAL NOT NULL,"
+    " stop REAL NOT NULL, title TEXT NOT NULL, description TEXT);"
+    "CREATE INDEX IF NOT EXISTS programmes_by_channel ON programmes (channel_id, start);"
+    "CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+)
+
+
+def default_path() -> Path:
+    """The guide is not tied to an account, so one file serves them all."""
+    return user_data_path(APP_NAME, appauthor=False, ensure_exists=True) / "guide.sqlite3"
+
+
+class GuideStore:
+    def __init__(
+        self,
+        path: Path | str | None = None,
+        *,
+        clock: Callable[[], float] = time.time,
+        overrides: Mapping[str, str] | None = None,
+    ) -> None:
+        self._db = sqlite3.connect(
+            str(path or default_path()), check_same_thread=False, isolation_level=None
+        )
+        self._lock = threading.Lock()
+        self._clock = clock
+        self._overrides = dict(overrides or {})
+        self._matcher: ChannelMatcher | None = None
+        self._generation = 0
+        with self._lock:
+            self._db.executescript(_SCHEMA)
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+
+    # ---- Refresh ----------------------------------------------------------------------
+
+    def is_stale(self, ttl: timedelta = GUIDE_TTL) -> bool:
+        """True when the guide is missing or older than ``ttl``.
+
+        The URL is not stored (it can hold a password), so after the user changes the
+        guide source the caller simply refreshes.
+        """
+        rows = self._run("SELECT value FROM state WHERE key = 'synced_at'", ())
+        return not rows or self._clock() - float(rows[0][0]) >= ttl.total_seconds()
+
+    async def refresh(self, url: str, http: httpx.AsyncClient | None = None) -> None:
+        """Download ``url`` and replace the stored guide. Raises ``GuideError`` only.
+
+        An empty body is retried once, as Xtream load balancers sometimes send one.
+        """
+        client = http or httpx.AsyncClient(timeout=60)
+        try:
+            with tempfile.TemporaryFile() as tmp:
+                for _ in range(2):
+                    tmp.seek(0)
+                    tmp.truncate()
+                    async with client.stream("GET", url, follow_redirects=True) as resp:
+                        if resp.status_code >= 400:
+                            raise GuideError(f"Guide source returned HTTP {resp.status_code}")
+                        async for chunk in resp.aiter_bytes():
+                            tmp.write(chunk)
+                    if tmp.tell():
+                        break
+                tmp.seek(0)
+                await asyncio.to_thread(self._store, tmp)
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+            raise GuideError(f"Guide download failed: {redact(str(exc))}") from None
+        except GuideError:
+            raise
+        except Exception as exc:  # disk, database or anything unexpected: never the URL
+            raise GuideError(f"Guide could not be saved: {type(exc).__name__}") from None
+        finally:
+            if http is None:
+                await client.aclose()
+
+    def _store(self, source: IO[bytes]) -> None:
+        now = self._clock()
+        low, high = now - KEEP_PAST.total_seconds(), now + KEEP_AHEAD.total_seconds()
+        channels: list[tuple[str, str]] = []
+        programmes: list[tuple[str, float, float, str, str | None]] = []
+        for item in parse_xmltv(source):
+            if isinstance(item, GuideChannel):
+                channels.append((item.id, "\x1f".join(item.names)))
+            elif item.stop > low and item.start < high:
+                programmes.append(
+                    (item.channel_id, item.start, item.stop, item.title, item.description)
+                )
+        with self._lock:
+            db = self._db
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                db.execute("DELETE FROM channels")
+                db.execute("DELETE FROM programmes")
+                db.executemany("INSERT OR IGNORE INTO channels VALUES (?, ?)", channels)
+                db.executemany("INSERT INTO programmes VALUES (?, ?, ?, ?, ?)", programmes)
+                db.executemany(
+                    "INSERT OR REPLACE INTO state VALUES (?, ?)",
+                    [("synced_at", str(now))],
+                )
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+            self._matcher = None
+            self._generation += 1
+
+    # ---- Lookup -----------------------------------------------------------------------
+
+    def now_next(
+        self, channel_name: str, at: float | None = None
+    ) -> tuple[Programme | None, Programme | None]:
+        """What is on now and next on the provider channel called ``channel_name``."""
+        try:
+            channel_id = self._match(channel_name)
+            if channel_id is None:
+                return None, None
+            at = self._clock() if at is None else at
+            rows = self._run(
+                "SELECT channel_id, start, stop, title, description FROM programmes"
+                " WHERE channel_id = ? AND stop > ? ORDER BY start LIMIT 2",
+                (channel_id, at),
+            )
+        except sqlite3.Error:
+            return None, None
+        progs = [Programme(*row) for row in rows]  # columns match the dataclass order
+        if progs and progs[0].start <= at:
+            return progs[0], progs[1] if len(progs) > 1 else None
+        return None, progs[0] if progs else None
+
+    def _match(self, name: str) -> str | None:
+        matcher = self._matcher
+        if matcher is None:
+            generation = self._generation
+            rows = self._run("SELECT id, names FROM channels", ())
+            matcher = ChannelMatcher(
+                (GuideChannel(i, tuple(n.split("\x1f")) if n else ()) for i, n in rows),
+                self._overrides,
+            )
+            with self._lock:  # a refresh in between makes this one stale: don't keep it
+                if generation == self._generation:
+                    self._matcher = matcher
+        return matcher.match(name)
+
+    def _run(self, sql: str, params: tuple[object, ...]) -> list[tuple[Any, ...]]:
+        with self._lock:
+            return self._db.execute(sql, params).fetchall()
