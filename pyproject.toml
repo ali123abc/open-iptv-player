@@ -49,6 +49,7 @@ ignore = ["S101"]  # assert is fine in tests
 "tests/**" = ["S105", "S106"]  # fake credentials in tests
 # Table and column names come from constants in the module; values are always bound.
 "src/iptv_core/cache.py" = ["S608"]
+"spike/**" = ["S"]  # throwaway test rig: runs adb and ffmpeg, serves made-up data
 
 [tool.mypy]
 python_version = "3.12"
@@ -71,3 +72,6 @@ copyright = "MIT licence"
 [tool.flet.app]
 path = "src"
 module = "main"  # src/main.py; flet build needs a file at the app root
+
+[tool.flet.android.manifest_application]
+usesCleartextTraffic = true  # most providers only offer plain http

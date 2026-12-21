@@ -1,0 +1,91 @@
+# Feasibility spike only (Firestick). Lives on the spike branch and is not for main.
+# Builds one APK per processor type, then drives the x86_64 one with TV remote keys
+# on an emulated 1080p screen against a fake server.
+name: Android spike
+
+on:
+  push:
+    branches: [claude/project-thread-mmb5zr]
+  workflow_dispatch:
+
+concurrency:
+  group: android-spike
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - name: flet build
+        run: uv run flet build apk --split-per-abi --yes --no-rich-output
+      - name: What is inside each APK
+        run: |
+          find build/apk -name '*.apk' -exec ls -l {} +
+          for apk in build/apk/*.apk; do
+            echo "== $apk"
+            unzip -l "$apk" | grep -E 'lib/|pydantic|\.zip$' | sort -k1 -n -r | head -40
+            "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2" dump badging "$apk" \
+              | grep -E 'sdkVersion|targetSdk|native-code|leanback|uses-feature'
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firestick-apks
+          path: build/apk/*.apk
+
+  remote-control:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Fire OS 7 is Android 9 (API 28); Fire OS 8 is Android 11 (API 30).
+        api: [28, 30]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: firestick-apks
+          path: apks
+      - name: Emulator and ffmpeg
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -q && sudo apt-get install -yq ffmpeg > /dev/null
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-${{ matrix.api }};default;x86_64"
+          yes | "$sdk/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+          echo no | "$sdk/avdmanager" create avd -n tv -k "$image" -d tv_1080p
+      - name: Boot
+        run: |
+          nohup "$ANDROID_HOME/emulator/emulator" -avd tv -no-window -no-audio -no-boot-anim \
+            -gpu swiftshader_indirect -memory 2048 -no-snapshot > emulator.log 2>&1 &
+          timeout 400 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
+            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+      - name: Drive the app with remote keys
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          python3 spike/android/fake_server.py > server.log 2>&1 &
+          python3 spike/android/drive.py apks/*x86_64*.apk
+      - name: Logs
+        if: always()
+        run: |
+          echo "=== server"; tail -150 server.log
+          echo "=== app"; "$ANDROID_HOME/platform-tools/adb" logcat -d \
+            | grep -iE 'flutter|python|serious|media_kit|mpv|mediacodec|AndroidRuntime|FATAL' \
+            | tail -200
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: remote-control-api${{ matrix.api }}
+          path: shots/
