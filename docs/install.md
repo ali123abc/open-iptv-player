@@ -13,7 +13,8 @@ The builds are not signed yet (issue #73), so the first launch needs one extra s
 3. The first time only: in Applications, Control-click the app and choose **Open**,
    then **Open** again. (On macOS 15 and later, if there is no Open button, go to
    **System Settings > Privacy & Security** and click **Open Anyway** next to the
-   message about Open IPTV Player.)
+   message about Open IPTV Player.) If you are comfortable with Terminal, this does the
+   same: `xattr -dr com.apple.quarantine "/Applications/Open IPTV Player.app"`.
 
 To update, drag the new version over the old one. Your account stays in the Keychain
 and your favourites and watch progress stay in your user folder.
@@ -23,8 +24,20 @@ To uninstall, drag the app to the Bin. Your saved data is in
 
 ## Windows
 
-The zip build works today: unzip it anywhere and run `open-iptv-player.exe`. A proper
-installer is on its way (issue #72).
+1. Download `Open-IPTV-Player-<version>-windows-setup.exe` and run it. It installs for
+   your user only, so it needs no administrator rights.
+2. The first time only: if Windows shows "Windows protected your PC", click
+   **More info**, then **Run anyway**. (The installer is not signed yet.)
+3. Start the app from the Start menu.
+
+To update, run the newer setup; it replaces the old version and keeps your data.
+
+To uninstall, go to **Settings > Apps > Installed apps**, find Open IPTV Player and
+choose **Uninstall**. Your saved data is in `%LOCALAPPDATA%\open-iptv-player`; delete that
+folder too if you want.
+
+If you prefer no installer, the zip on the same page works too: unzip it anywhere and
+run `open-iptv-player.exe`.
 
 ## Your account
 
