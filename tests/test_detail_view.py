@@ -60,3 +60,23 @@ async def test_series_view_switches_seasons(client: XtreamClient, api: respx.Moc
     assert len(view.episodes.controls) == 2
     view.choose(2)
     assert len(view.episodes.controls) == 1
+
+
+async def test_star_toggles_and_redraws(client: XtreamClient) -> None:
+    async def noop(*_: object) -> None:
+        return None
+
+    view = MovieDetailView(MovieDetail(client, Movie(stream_id=501, name="Demo Film")), noop, noop)
+    assert not view.star.visible  # no favourites store: no star
+    state = [False]
+
+    async def star() -> bool:
+        state[0] = not state[0]
+        return state[0]
+
+    view.set_star(False, star)
+    assert view.star.visible and view.star.icon == ft.Icons.STAR_BORDER
+    await view.toggle_star()
+    assert view.star.icon == ft.Icons.STAR and view.star.tooltip == "Remove from favourites"
+    await view.toggle_star()
+    assert view.star.icon == ft.Icons.STAR_BORDER

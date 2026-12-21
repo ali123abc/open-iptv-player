@@ -9,9 +9,11 @@ import pytest
 import respx
 
 from iptv_app import vod_browser
+from iptv_app.live_browser import FAVOURITES
 from iptv_app.vod_browser import VodBrowser
 from iptv_core import XtreamClient
 from iptv_core.cache import Catalogue
+from iptv_core.favourites import Favourites
 from iptv_core.filters import CatalogueFilter
 from iptv_core.models import Category, Movie, Series
 
@@ -148,3 +150,54 @@ async def test_failed_sync_keeps_saved_list_and_log_is_clean(
     assert all(r.exc_info is None for r in caplog.records)
     await b.load_categories()
     assert len(b.categories) == 2
+
+
+async def test_favourites_ignore_the_language_filter(
+    cat: Catalogue, client: XtreamClient, tmp_path: Path
+) -> None:
+    await cat.store("movie", CATEGORIES, MOVIES)
+    favs = Favourites(tmp_path / "library.sqlite3")
+    try:
+        b = VodBrowser(cat, client, "movie", CatalogueFilter(enabled=True), favourites=favs)
+        await b.load_categories()
+        assert b.sidebar()[0].category_id == FAVOURITES
+        hidden = MOVIES["2"][0]  # an INDIA| title the filter hides
+        assert await b.toggle_favourite(hidden) is True
+        assert b.is_favourite(hidden)
+        await b.open_category(FAVOURITES)
+        assert b.items == [hidden] and b.has_more is False
+        await b.search("heist")
+        assert b.searching
+        assert await b.toggle_favourite(hidden) is False
+        assert not b.is_favourite(hidden)
+        await b.open_category(FAVOURITES)
+        assert b.items == [] and not b.searching
+        assert await favs.items("series") == []  # kinds stay apart
+    finally:
+        favs.close()
+
+
+async def test_no_store_means_no_favourites(cat: Catalogue, client: XtreamClient) -> None:
+    await cat.store("movie", CATEGORIES, MOVIES)
+    b = VodBrowser(cat, client, "movie", CatalogueFilter())
+    await b.load_categories()
+    assert FAVOURITES not in {c.category_id for c in b.sidebar()}
+    assert await b.toggle_favourite(MOVIES["1"][0]) is False
+
+
+async def test_series_favourites_stay_out_of_movies(
+    cat: Catalogue, client: XtreamClient, tmp_path: Path
+) -> None:
+    show = Series(series_id=701, name="Demo Drama", category_id="1")
+    favs = Favourites(tmp_path / "library.sqlite3")
+    try:
+        series = VodBrowser(cat, client, "series", CatalogueFilter(), favourites=favs)
+        assert await series.toggle_favourite(show) is True
+        assert series.is_favourite(show)
+        await series.open_category(FAVOURITES)
+        assert series.items == [show]
+        movies = VodBrowser(cat, client, "movie", CatalogueFilter(), favourites=favs)
+        await movies.open_category(FAVOURITES)
+        assert movies.items == []
+    finally:
+        favs.close()
