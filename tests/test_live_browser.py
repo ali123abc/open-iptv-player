@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -83,3 +84,24 @@ async def test_paging(cat: Catalogue, client: XtreamClient, monkeypatch) -> None
     await b.load_more()
     await b.load_more()
     assert [c.stream_id for c in b.channels] == list(range(10)) and not b.has_more
+
+
+@pytest.mark.parametrize("status", [401, 403])
+async def test_rejected_account_gets_its_own_message(
+    cat: Catalogue, client: XtreamClient, api: respx.MockRouter, status: int
+) -> None:
+    api.get("/player_api.php").respond(status_code=status)
+    error = await LiveBrowser(cat, client).refresh_if_stale()
+    assert error is not None and "expired" in error
+
+
+async def test_sync_failure_log_has_no_credentials(
+    cat: Catalogue, client: XtreamClient, api: respx.MockRouter, caplog: pytest.LogCaptureFixture
+) -> None:
+    api.get("/player_api.php").mock(
+        side_effect=httpx.ConnectError("boom ?username=demo_user&password=demo_pass")
+    )
+    with caplog.at_level(logging.WARNING):
+        await LiveBrowser(cat, client).refresh_if_stale()
+    assert caplog.records and "demo_pass" not in caplog.text
+    assert all(r.exc_info is None for r in caplog.records)

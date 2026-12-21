@@ -75,6 +75,10 @@ make run         # run the app (needs a display)
   keychain, packaging), add the `full-ci` label before your next push, or run the CI
   workflow by hand on the branch, and check the macOS and Windows results yourself.
 - When a nightly or `main` run fails, fix it before starting new work.
+- Before asking Ali to approve or merge anything, wait until every check on the PR has
+  finished and passed. Investigate and fix failures yourself (re-run once at most for
+  GitHub runner flakiness). Only bring Ali a fully green PR, or one whose failure only
+  Ali can fix, and say exactly what that is.
 
 ## Definition of done
 
