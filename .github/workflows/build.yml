@@ -10,6 +10,7 @@ on:
       - pyproject.toml
       - uv.lock
       - src/main.py
+      - packaging/**
   workflow_call:
     inputs:
       tag_name:
@@ -78,18 +79,17 @@ jobs:
             smoke.png
             smoke.log
           if-no-files-found: ignore
-      - name: Package
+      - name: Package (zip, plus .dmg or setup .exe)
         shell: bash
-        run: |
-          cd build/${{ matrix.target }}
-          7z a "$GITHUB_WORKSPACE/open-iptv-player-${{ matrix.target }}.zip" . > /dev/null
+        run: bash packaging/package.sh "${{ matrix.target }}"
       - uses: actions/upload-artifact@v7
         with:
           name: open-iptv-player-${{ matrix.target }}
-          path: open-iptv-player-${{ matrix.target }}.zip
+          path: dist/*
       - name: Attach to release
         if: inputs.tag_name != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag_name }}
         shell: bash
-        run: gh release upload "${{ inputs.tag_name }}" "open-iptv-player-${{ matrix.target }}.zip" --clobber
+        run: gh release upload "$TAG" dist/* --clobber
