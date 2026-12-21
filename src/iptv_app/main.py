@@ -9,8 +9,10 @@ from typing import Literal
 
 import flet as ft
 
+from iptv_app.detail import MovieDetail, SeriesDetail
 from iptv_app.live_browser import LiveBrowser
 from iptv_app.playback import OneStream
+from iptv_app.views.detail import MovieDetailView, SeriesDetailView
 from iptv_app.views.live import LiveView
 from iptv_app.views.player import PlayerView
 from iptv_app.views.sign_in import sign_in_view
@@ -41,6 +43,7 @@ class App:
         self.sections: list[ft.Control] = []
         self.section = ft.Container(expand=True)
         self.home: ft.Control | None = None
+        self.detail_view: ft.Control | None = None
         self.streams = OneStream()
 
     async def start(self) -> None:
@@ -105,22 +108,28 @@ class App:
             await view.start()
 
     async def play_channel(self, channel: LiveChannel) -> None:
+        self.detail_view = None  # Back returns to the channel list
         if self.client is not None:
             await self.play(
                 channel.name, self.client.live_url(channel.stream_id, self.settings.live_format)
             )
 
     async def open_title(self, item: Movie | Series) -> None:
+        if self.client is None:
+            return
+        view: MovieDetailView | SeriesDetailView
         if isinstance(item, Movie):
-            if self.client is not None:
-                await self.play(item.name, self.client.movie_url(item))
+            view = MovieDetailView(MovieDetail(self.client, item), self.play, self.back_to_home)
         else:
-            self.page.show_dialog(ft.SnackBar(ft.Text("Series episodes are coming soon.")))
+            view = SeriesDetailView(SeriesDetail(self.client, item), self.play, self.back_to_home)
+        self.detail_view = view
+        self.show(view)
+        await view.start()
 
     async def play(self, title: str, url: str) -> None:
         async def start() -> PlayerView:
             # Runs only after the previous stream has been released.
-            player = PlayerView(title, url, on_back=self.back_to_home)
+            player = PlayerView(title, url, on_back=self.back_from_player)
             self.show(player)
             return player
 
@@ -128,10 +137,19 @@ class App:
             await self.streams.open(start)
         except Exception:
             log.warning("Could not start the player")
-            await self.back_to_home()
+            await self.back_from_player()
             self.page.show_dialog(ft.SnackBar(ft.Text("The player couldn't start.")))
 
+    async def back_from_player(self) -> None:
+        """Back to the movie or series page the stream came from, else the home view."""
+        await self.streams.close()
+        if self.detail_view is not None:
+            self.show(self.detail_view)
+        elif self.home is not None:
+            self.show(self.home)
+
     async def back_to_home(self) -> None:
+        self.detail_view = None
         await self.streams.close()
         if self.home is not None:
             self.show(self.home)
@@ -150,7 +168,7 @@ class App:
         for section in self.sections:
             if isinstance(section, VodView):
                 section.close()
-        self.live_view = self.home = None
+        self.live_view = self.home = self.detail_view = None
         self.sections = []
         if self.client:
             await self.client.aclose()
