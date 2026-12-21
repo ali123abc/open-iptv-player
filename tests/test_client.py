@@ -6,7 +6,7 @@ import respx
 
 from conftest import load
 from iptv_core import AuthError, XtreamClient, XtreamError
-from iptv_core.models import Movie
+from iptv_core.models import Movie, MovieInfo
 
 
 async def test_account_info_parses_string_numbers(
@@ -88,3 +88,39 @@ def test_stream_urls(client: XtreamClient) -> None:
     movie = Movie(stream_id=501, name="x", container_extension="mkv")
     assert client.movie_url(movie) == f"{base}/movie/demo_user/demo_pass/501.mkv"
     assert client.episode_url(9, "mp4") == f"{base}/series/demo_user/demo_pass/9.mp4"
+
+
+async def test_vod_info_flattens_detail(client: XtreamClient, api: respx.MockRouter) -> None:
+    api.get("/player_api.php", params={"action": "get_vod_info", "vod_id": "501"}).respond(
+        json=load("vod_info")
+    )
+    info = await client.vod_info(501)
+    assert info.stream_id == 501
+    assert info.name == "Demo Film (2024)"
+    assert info.duration_secs == 6120
+    assert info.rating == 7.4
+    assert info.backdrop == "http://img.example.invalid/backdrops/501.jpg"
+    assert info.container_extension == "mkv"
+    assert info.cast == "Demo Actor, Another Actor"
+
+
+async def test_vod_info_tolerates_empty_info(client: XtreamClient, api: respx.MockRouter) -> None:
+    api.get("/player_api.php", params={"action": "get_vod_info", "vod_id": "502"}).respond(
+        json=load("vod_info_sparse")
+    )
+    info = await client.vod_info(502)
+    assert info.plot is None and info.duration_secs is None and info.backdrop is None
+    assert info.container_extension == "mp4"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("http://img.example.invalid/a.jpg", "http://img.example.invalid/a.jpg"),
+        ([], None),
+        ("", None),
+    ],
+)
+def test_movie_info_backdrop_shapes(raw: object, expected: str | None) -> None:
+    info = MovieInfo.model_validate({"info": {"backdrop_path": raw}, "movie_data": {}})
+    assert info.backdrop == expected

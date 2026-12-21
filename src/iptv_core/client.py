@@ -15,7 +15,7 @@ import httpx
 from pydantic import TypeAdapter
 
 from iptv_core.credentials import Credentials
-from iptv_core.models import AccountInfo, Category, LiveChannel, Movie, Series
+from iptv_core.models import AccountInfo, Category, LiveChannel, Movie, MovieInfo, Series
 from iptv_core.redact import redact
 
 log = logging.getLogger(__name__)
@@ -79,6 +79,10 @@ class XtreamClient:
     async def vod_streams(self, category_id: str) -> list[Movie]:
         """Movies in one category. Never fetch the full list in the UI: it can be 25 MB."""
         return _movies.validate_python(await self._get("get_vod_streams", category_id=category_id))
+
+    async def vod_info(self, stream_id: int) -> MovieInfo:
+        """Detail for one movie: plot, cast, duration and artwork."""
+        return MovieInfo.model_validate(await self._get("get_vod_info", vod_id=str(stream_id)))
 
     async def series_categories(self) -> list[Category]:
         return _categories.validate_python(await self._get("get_series_categories"))

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict
+from pydantic import BaseModel, BeforeValidator, ConfigDict, model_validator
 
 
 def _empty_to_none(value: Any) -> Any:
@@ -85,3 +85,57 @@ class Series(XtreamModel):
     cover: OptStr = None
     plot: OptStr = None
     rating: OptFloat = None
+
+
+def _first_or_none(value: Any) -> Any:
+    """``backdrop_path`` arrives as a list of URLs, a single string, or nothing."""
+    if isinstance(value, list):
+        value = value[0] if value else None
+    return _empty_to_none(value)
+
+
+def _dict_or_empty(value: Any) -> dict[str, Any]:
+    """Providers send ``[]`` instead of ``{}`` for an empty object."""
+    return value if isinstance(value, dict) else {}
+
+
+class MovieInfo(XtreamModel):
+    """One movie's detail page, flattened from ``get_vod_info``'s ``info`` and ``movie_data``."""
+
+    stream_id: OptInt = None
+    name: OptStr = None
+    plot: OptStr = None
+    cast: OptStr = None
+    director: OptStr = None
+    genre: OptStr = None
+    release_date: OptStr = None
+    duration_secs: OptInt = None
+    poster: OptStr = None
+    backdrop: Annotated[str | None, BeforeValidator(_first_or_none)] = None
+    rating: OptFloat = None
+    container_extension: str = "mp4"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _flatten(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or ("info" not in data and "movie_data" not in data):
+            return data
+        info = _dict_or_empty(data.get("info"))
+        movie = _dict_or_empty(data.get("movie_data"))
+        flat: dict[str, Any] = {
+            "stream_id": movie.get("stream_id"),
+            "name": movie.get("name") or info.get("name"),
+            "plot": info.get("plot") or info.get("description"),
+            "cast": info.get("cast") or info.get("actors"),
+            "director": info.get("director"),
+            "genre": info.get("genre"),
+            "release_date": info.get("releasedate") or info.get("release_date"),
+            "duration_secs": info.get("duration_secs"),
+            "poster": info.get("movie_image") or info.get("cover_big"),
+            "backdrop": info.get("backdrop_path"),
+            "rating": info.get("rating"),
+        }
+        ext = movie.get("container_extension")
+        if isinstance(ext, str) and ext.strip():
+            flat["container_extension"] = ext
+        return flat
