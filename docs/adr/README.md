@@ -14,3 +14,4 @@ Each file records one decision: context, decision, consequences. To change a dec
 | [0008](0008-build-installers-with-flet-build-on-github-actions.md) | Build installers with flet build on GitHub Actions runners per OS | Accepted |
 | [0009](0009-mit-licence.md) | MIT licence | Accepted |
 | [0010](0010-live-streams-as-ts-on-desktop-m3u8-on-ios.md) | Live streams as .ts on desktop, .m3u8 on iOS | Accepted |
+| [0011](0011-tiered-ci-and-auto-merge-for-small-prs.md) | Tiered CI and auto-merge for small PRs | Accepted |
