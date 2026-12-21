@@ -33,6 +33,13 @@ E, X, U = Language.ENGLISH, Language.OTHER, Language.UNKNOWN
         ("GARMAN Movies", X, "marked garman"),
         ("Bollywood 2024", X, "marked bollywood"),
         ("K-Drama Korea", X, "marked korea"),
+        # Whole words only: no false hits inside other words.
+        ("Piranha Collection", U, "no language marker"),
+        ("Indiana Jones", U, "no language marker"),
+        ("Fantasia", U, "no language marker"),
+        ("Kitchen| Shows", U, "no language marker"),
+        ("Ukrainian Cinema", X, "marked ukrainian"),
+        ("4K أفلام", X, "non-Latin label"),
         # Named performers.
         ("Salman Khan Collection", X, "salman khan: non-English cinema"),
         # Weak signals only when no region contradicts them.
@@ -62,6 +69,10 @@ def test_classify_category(name: str, language: Language, reason: str) -> None:
         ("Tamil Nadu Story", True),
         ("Демо фильм", False),
         ("Demo Film (2024)", True),
+        ("", True),
+        ("한국 영화", False),
+        ("演示电影", False),
+        ("डेमो फिल्म", False),
     ],
 )
 def test_classify_title(title: str, keep: bool) -> None:
@@ -83,6 +94,13 @@ def test_overrides_beat_rules_and_exclude_beats_include() -> None:
     assert f.category_allowed("Turkish Movies")
     assert not f.category_allowed("ENGLISH| Concerts")
     assert not f.category_allowed("Turkish Drama")
+
+
+def test_filter_on_checks_titles_and_ignores_empty_overrides() -> None:
+    f = CatalogueFilter(always_include=[""], always_exclude=[""])
+    assert not f.title_allowed("Film (HINDI)")
+    assert f.category_allowed("Action")
+    assert not f.category_allowed("Turkish")
 
 
 def test_mode_off_disables_filtering() -> None:

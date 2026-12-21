@@ -1,6 +1,6 @@
 """Language filter for movie and series categories. Live TV is never filtered.
 
-Classification reads category *labels*, not character sets. On a real line the largest
+Classification reads category *labels*, not character sets. On a typical line the largest
 English series category was labelled ``English [ غربية]`` and an English film category
 ``ENGLISH| 4k [ AR.Sub]`` (Arabic subtitles), while ``INDIA| ENGLISH [Hindi.Dub]`` is
 dubbed away from English. A script-based filter gets all three wrong.
@@ -8,7 +8,8 @@ dubbed away from English. A script-based filter gets all three wrong.
 Rules run in priority order and the first match wins: dub markers, explicit English
 markers, region and language markers, named performers, weak signals, non-Latin labels.
 Unmarked categories are kept: showing a few extras beats hiding content silently.
-Ported from the earlier prototype's ``catalogue-filter``.
+Ported from the earlier prototype's ``catalogue-filter``, with one change: region,
+language and performer markers match whole words, so "Indiana Jones" is not Indian.
 """
 
 from __future__ import annotations
@@ -47,7 +48,8 @@ DUB_MARKERS = (
 )  # fmt: skip
 
 # Unambiguous English. Beats a region marker: "ENGLISH| ... [AR.Sub]" is English audio.
-STRONG_ENGLISH_MARKERS = ("english", "en|", "| en", "|en")
+# "EN|" and "| EN" must stand alone, so "Kitchen| Shows" is not read as English.
+STRONG_ENGLISH = re.compile(r"\benglish|(?<![a-z])en\s*\||\|\s*en(?![a-z])")
 
 # English-leaning only when no region marker contradicts them ("INDIA| Netflix").
 WEAK_ENGLISH_MARKERS = (
@@ -79,7 +81,7 @@ NON_ENGLISH_MARKERS = (
     "russian", "rusian", "russia", "polish", "poland", "greek", "greece", "portuguese",
     "brasil", "brazil", "romanian", "romania", "dutch", "netherlands", "nordic",
     "albanian", "albania", "danish", "denmark", "swedish", "sweden", "norwegian",
-    "norway", "finnish", "finland", "ukrain",
+    "norway", "finnish", "finland", "ukraine", "ukrainian",
     # Asia and Africa
     "asian", "asia", "korean", "korea", "japanese", "japan", "chinese", "china", "anime",
     "philippine", "tagalog", "thai", "thailand", "nigeria", "african", "vietnam",
@@ -98,15 +100,24 @@ NON_LATIN = re.compile(
     "[\u0600-\u06ff\u0750-\u077f\u0900-\u097f\u4e00-\u9fff\u3040-\u30ff"
     "\uac00-\ud7af\u0400-\u04ff\u0590-\u05ff\u0e00-\u0e7f]"
 )
+
+
+def _words(words: Iterable[str]) -> re.Pattern[str]:
+    """Whole-word match, so "iran" misses "Piranha" and "asia" misses "Fantasia"."""
+    return re.compile(r"\b(" + "|".join(re.escape(w) for w in words) + r")\b")
+
+
+_NON_ENGLISH = _words(NON_ENGLISH_MARKERS)
+_NAMES = _words(NON_ENGLISH_NAMES)
 _TAGS = re.compile(r"[\[(][^\])]*[\])]")
 _LATIN_WORD = re.compile(r"[a-z]{3}")
 _TITLE_TAGS = [
-    (tag, re.compile(rf"[\[(|\-]\s*[^)\]|]*\b{tag}\b", re.IGNORECASE))
-    for tag in TITLE_LANGUAGE_TAGS
+    (tag, re.compile(rf"[\[(|\-][^)\]|]*\b{tag}\b", re.IGNORECASE)) for tag in TITLE_LANGUAGE_TAGS
 ]
 
 
 def _first(haystack: str, needles: Iterable[str]) -> str | None:
+    """Substring match: dub markers and weak signals sit inside tags like "Hindi.Dub"."""
     return next((n for n in needles if n in haystack), None)
 
 
@@ -116,12 +127,12 @@ def classify_category(name: str) -> Verdict:
     if _first(raw, DUB_MARKERS):
         return Verdict(Language.OTHER, "dubbed to another language")
     label = _TAGS.sub(" ", raw)  # [AR.Sub] etc. are subtitle or quality tags
-    if _first(label, STRONG_ENGLISH_MARKERS):
+    if STRONG_ENGLISH.search(label):
         return Verdict(Language.ENGLISH, "marked English")
-    if hit := _first(label, NON_ENGLISH_MARKERS):
-        return Verdict(Language.OTHER, f"marked {hit}")
-    if who := _first(label, NON_ENGLISH_NAMES):
-        return Verdict(Language.OTHER, f"{who}: non-English cinema")
+    if hit := _NON_ENGLISH.search(label):
+        return Verdict(Language.OTHER, f"marked {hit.group(1)}")
+    if who := _NAMES.search(label):
+        return Verdict(Language.OTHER, f"{who.group(1)}: non-English cinema")
     if _first(label, WEAK_ENGLISH_MARKERS):
         return Verdict(Language.ENGLISH, "English-leaning label")
     if NON_LATIN.search(label) and not _LATIN_WORD.search(label):
