@@ -21,7 +21,7 @@ NO_RECENT = "Channels you watch will show here."
 
 
 def _logo(channel: LiveChannel) -> ft.Control:
-    placeholder = ft.Icon(ft.Icons.LIVE_TV, size=28, color=ft.Colors.GREY_600)
+    placeholder = ft.Icon(ft.Icons.LIVE_TV, size=28, color=ft.Colors.ON_SURFACE_VARIANT)
     if not channel.stream_icon:
         return ft.Container(placeholder, width=48, alignment=ft.Alignment.CENTER)
     return ft.Image(
@@ -61,7 +61,7 @@ class LiveView(ft.Container):
 
         self.categories = ft.ListView(item_extent=48, expand=True)
         self.channels = ft.ListView(item_extent=ROW_HEIGHT, expand=True)
-        self.message = ft.Text(color=ft.Colors.GREY_400)
+        self.message = ft.Text(color=ft.Colors.ON_SURFACE_VARIANT)
         self.progress = ft.ProgressBar(visible=False)
         self.search_box = ft.TextField(
             hint_text="Search channels",
@@ -204,7 +204,7 @@ class LiveView(ft.Container):
             return None
         return ft.Column(
             [
-                ft.Text(info.now.title, size=12, color=ft.Colors.GREY_400, no_wrap=True),
+                ft.Text(info.now.title, size=12, color=ft.Colors.ON_SURFACE_VARIANT, no_wrap=True),
                 ft.ProgressBar(value=info.progress(time.time()), bar_height=3, width=160),
             ],
             spacing=2,

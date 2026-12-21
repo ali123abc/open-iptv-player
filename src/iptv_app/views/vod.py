@@ -20,9 +20,9 @@ def _poster(item: Movie | Series) -> ft.Control:
     src = item.stream_icon if isinstance(item, Movie) else item.cover
     icon = ft.Icons.MOVIE if isinstance(item, Movie) else ft.Icons.TV
     placeholder = ft.Container(
-        ft.Icon(icon, size=48, color=ft.Colors.GREY_600),
+        ft.Icon(icon, size=48, color=ft.Colors.ON_SURFACE_VARIANT),
         alignment=ft.Alignment.CENTER,
-        bgcolor=ft.Colors.GREY_900,
+        bgcolor=ft.Colors.SURFACE_CONTAINER,
         expand=True,
     )
     if not src:
@@ -55,8 +55,8 @@ class VodView(ft.Container):
             run_spacing=12,
             expand=True,
         )
-        self.message = ft.Text(color=ft.Colors.GREY_400)
-        self.hidden = ft.Text(color=ft.Colors.GREY_600, size=12)
+        self.message = ft.Text(color=ft.Colors.ON_SURFACE_VARIANT)
+        self.hidden = ft.Text(color=ft.Colors.ON_SURFACE_VARIANT, size=12)
         self.progress = ft.ProgressBar(visible=False)
         self.search_box = ft.TextField(
             hint_text=f"Search {self.noun}",

@@ -33,7 +33,7 @@ class SearchView(ft.Container):
             autofocus=True,
             on_change=self._changed,
         )
-        self.message = ft.Text(HINT, color=ft.Colors.GREY_400)
+        self.message = ft.Text(HINT, color=ft.Colors.ON_SURFACE_VARIANT)
         self.results = ft.ListView(expand=True)
         super().__init__(
             content=ft.Column(
@@ -98,7 +98,7 @@ class SearchView(ft.Container):
                 await self.on_open(item)
 
         return ft.ListTile(
-            leading=ft.Icon(icon, color=ft.Colors.GREY_500),
+            leading=ft.Icon(icon, color=ft.Colors.ON_SURFACE_VARIANT),
             title=ft.Text(item.name),
             dense=True,
             on_click=go,

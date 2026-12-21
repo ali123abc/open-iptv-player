@@ -16,3 +16,4 @@ Each file records one decision: context, decision, consequences. To change a dec
 | [0010](0010-live-streams-as-ts-on-desktop-m3u8-on-ios.md) | Live streams as .ts on desktop, .m3u8 on iOS | Accepted |
 | [0011](0011-tiered-ci-and-auto-merge-for-small-prs.md) | Tiered CI and auto-merge for small PRs | Accepted |
 | [0012](0012-watch-progress-in-its-own-per-account-sqlite-file.md) | Watch progress in its own per-account SQLite file | Accepted |
+| [0013](0013-themes-as-data-with-late-show-first.md) | Themes as data, with Late Show first | Accepted |

@@ -15,6 +15,7 @@ from iptv_app.global_search import GlobalSearch
 from iptv_app.guide_service import Guide, show_now_next
 from iptv_app.live_browser import LiveBrowser
 from iptv_app.playback import OneStream
+from iptv_app.theme import apply_theme, find_theme
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
 from iptv_app.views.live import LiveView
 from iptv_app.views.player import PlayerView
@@ -307,8 +308,8 @@ class App:
 
 async def main(page: ft.Page) -> None:
     page.title = "Open IPTV Player"
-    page.theme_mode = ft.ThemeMode.DARK
     app = App(page)
+    apply_theme(page, find_theme(app.settings.theme))
 
     async def on_close(_: ft.Event[ft.Page]) -> None:
         # Free the line's only connection even if the process lingers after the window.

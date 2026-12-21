@@ -22,8 +22,10 @@ class PlayerView(ft.Container):
         self.title = title
         self._started = time.monotonic()
         self._first_frame_logged = False
-        self.error = ft.Text(color=ft.Colors.RED_300, visible=False, text_align=ft.TextAlign.CENTER)
-        self.guide = ft.Text(color=ft.Colors.GREY_400, size=13, visible=False, no_wrap=True)
+        self.error = ft.Text(color=ft.Colors.ERROR, visible=False, text_align=ft.TextAlign.CENTER)
+        self.guide = ft.Text(
+            color=ft.Colors.ON_SURFACE_VARIANT, size=13, visible=False, no_wrap=True
+        )
         self.video = fv.Video(
             playlist=[fv.VideoMedia(url)],
             autoplay=True,

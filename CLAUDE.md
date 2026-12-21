@@ -31,7 +31,9 @@ make run         # run the app (needs a display)
 5. Stop and release the current stream before starting another: many lines allow only
    one connection.
 6. Guide (EPG) data must never block playback. Failures there are logged and ignored.
-7. Any architecture change needs a new ADR in `docs/adr/` in the same PR.
+7. Colours come from the theme (`iptv_app/theme.py`, ADR 0013). Views use roles such as
+   `ft.Colors.PRIMARY`, never a literal colour (`tests/test_theme.py` fails otherwise).
+8. Any architecture change needs a new ADR in `docs/adr/` in the same PR.
 
 ## Security rules (non-negotiable)
 
