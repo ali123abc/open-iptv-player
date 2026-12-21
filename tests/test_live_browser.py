@@ -173,7 +173,8 @@ async def test_view_stars_and_empty_favourites_hint(
         view.update = lambda: None  # type: ignore[method-assign]  # not on a page
         await view.browser.load_categories()
         await view._show_categories()
-        assert len(view.categories.controls) == 2
+        tiles = [t for t in view.categories.controls if isinstance(t, ft.ListTile)]
+        assert [t.selected for t in tiles] == [False, True]  # Favourites, then the open one
         row = view.channels.controls[0]
         assert isinstance(row, ft.ListTile) and isinstance(row.trailing, ft.IconButton)
         assert row.trailing.icon == ft.Icons.STAR_BORDER

@@ -1,0 +1,80 @@
+"""Pieces shared by the main screens, so Live TV, Movies, Series and Search match."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Sequence
+from typing import Any
+
+import flet as ft
+
+from iptv_app.theme import metrics
+
+RAIL_WIDTH = 96
+CATEGORY_WIDTH = 236
+CATEGORY_HEIGHT = 48
+
+Handler = Callable[[Any], Awaitable[None]]
+
+
+def side_rail(on_change: Handler) -> ft.NavigationRail:
+    """The four sections, with the open one filled in the accent colour."""
+
+    def item(icon: ft.IconData, label: str) -> ft.NavigationRailDestination:
+        return ft.NavigationRailDestination(
+            icon=icon,
+            selected_icon=ft.Icon(icon, color=ft.Colors.ON_PRIMARY),
+            label=label,
+            padding=ft.Padding.symmetric(vertical=metrics().gap_tiny),
+        )
+
+    return ft.NavigationRail(
+        selected_index=0,
+        label_type=ft.NavigationRailLabelType.ALL,
+        min_width=RAIL_WIDTH,
+        leading=ft.Container(height=metrics().gap_small),
+        bgcolor=ft.Colors.SURFACE_DIM,
+        indicator_color=ft.Colors.PRIMARY,
+        destinations=[
+            item(ft.Icons.LIVE_TV, "Live TV"),
+            item(ft.Icons.MOVIE_OUTLINED, "Movies"),
+            item(ft.Icons.TV, "Series"),
+            item(ft.Icons.SEARCH, "Search"),
+        ],
+        on_change=on_change,
+    )
+
+
+def search_field(hint: str, on_change: Handler, autofocus: bool = False) -> ft.TextField:
+    return ft.TextField(
+        hint_text=hint,
+        prefix_icon=ft.Icons.SEARCH,
+        dense=True,
+        expand=True,
+        autofocus=autofocus,
+        filled=True,
+        fill_color=ft.Colors.SURFACE_CONTAINER,
+        border_radius=metrics().radius * 2,
+        border_color=ft.Colors.TRANSPARENT,
+        focused_border_color=ft.Colors.PRIMARY,
+        on_change=on_change,
+    )
+
+
+def section_header(title: str, search: ft.Control, actions: Sequence[ft.Control] = ()) -> ft.Row:
+    """Title, search box, then actions: the same in every section."""
+    return ft.Row(
+        [ft.Text(title, theme_style=ft.TextThemeStyle.HEADLINE_LARGE), search, *actions],
+        spacing=metrics().gap,
+    )
+
+
+def category_tile(
+    name: str, selected: bool, on_click: Handler, icon: ft.IconData | None = None
+) -> ft.ListTile:
+    return ft.ListTile(
+        leading=ft.Icon(icon, size=18) if icon else None,
+        title=ft.Text(name, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
+        dense=True,
+        selected=selected,
+        on_click=on_click,
+    )

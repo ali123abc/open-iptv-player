@@ -199,4 +199,13 @@ def apply_theme(page: ft.Page, theme: Theme) -> None:
         scaffold_bgcolor=theme.palette.background,
         font_family=theme.fonts.body,
         text_theme=text_theme(theme),
+        list_tile_theme=ft.ListTileTheme(
+            shape=ft.RoundedRectangleBorder(radius=theme.metrics.radius),
+            # Roles named inside a theme resolve to Flutter's own defaults, so use the palette.
+            text_color=theme.palette.quiet_text,
+            icon_color=theme.palette.quiet_text,
+            selected_color=theme.palette.text,
+            selected_tile_color=theme.palette.selected,
+            min_height=48,
+        ),
     )
