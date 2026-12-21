@@ -1,26 +1,26 @@
 from __future__ import annotations
 
+import itertools
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from iptv_core import Credentials
-from iptv_core.progress import ProgressStore, default_path, episode_key, movie_key
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        self.now += 1
-        return self.now
+from iptv_core.progress import (
+    MAX_ENTRIES,
+    ProgressStore,
+    default_path,
+    episode_key,
+    movie_key,
+)
 
 
 @pytest.fixture
 def store(tmp_path: Path) -> Iterator[ProgressStore]:
-    s = ProgressStore(tmp_path / "progress.sqlite3", clock=Clock(), max_entries=3)
+    s = ProgressStore(
+        tmp_path / "progress.sqlite3", clock=itertools.count(1001).__next__, max_entries=3
+    )
     yield s
     s.close()
 
@@ -45,16 +45,12 @@ async def test_under_30_seconds_keeps_earlier_position(store: ProgressStore) -> 
     assert p is not None and p.position == 300
 
 
-async def test_past_95_percent_clears(store: ProgressStore) -> None:
-    await store.save("episode:9", 1000, 2700)
-    await store.save("episode:9", 2600, 2700)
-    assert await store.get("episode:9") is None
-
-
 async def test_unknown_duration_is_kept(store: ProgressStore) -> None:
     await store.save("movie:2", 120, 0)
-    p = await store.get("movie:2")
-    assert p is not None and p.fraction == 0.0
+    await store.save("movie:3", 120, -5)  # negative is stored as unknown
+    for key in ("movie:2", "movie:3"):
+        p = await store.get(key)
+        assert p is not None and p.duration == 0 and p.fraction == 0.0
 
 
 async def test_update_moves_item_to_front(store: ProgressStore) -> None:
@@ -63,18 +59,14 @@ async def test_update_moves_item_to_front(store: ProgressStore) -> None:
     await store.save("movie:1", 200, 1000)
     assert [p.key for p in await store.recent()] == ["movie:1", "movie:2"]
     assert [p.key for p in await store.recent(limit=1)] == ["movie:1"]
+    await store.clear("movie:1")
+    assert [p.key for p in await store.recent()] == ["movie:2"]
 
 
 async def test_oldest_entries_are_dropped_past_the_cap(store: ProgressStore) -> None:
     for i in range(5):
         await store.save(f"movie:{i}", 100, 1000)
     assert [p.key for p in await store.recent()] == ["movie:4", "movie:3", "movie:2"]
-
-
-async def test_clear(store: ProgressStore) -> None:
-    await store.save("movie:1", 100, 1000)
-    await store.clear("movie:1")
-    assert await store.recent() == []
 
 
 async def test_progress_survives_reopen(tmp_path: Path) -> None:
@@ -95,9 +87,29 @@ def test_default_path_hides_account_details(
         server_url="http://xtream.example.invalid", username="demo_user", password="demo_pass"
     )
     b = Credentials(
-        server_url="http://xtream.example.invalid", username="other_user", password="demo_pass"
+        server_url="http://xtream.example.invalid", username="demo_user_2", password="demo_pass"
     )
     path = default_path(a)
     assert path.parent == tmp_path and path != default_path(b)
     assert "demo_user" not in path.name and "example" not in path.name
     assert default_path().name == "progress.sqlite3"
+
+
+async def test_rule_boundaries(store: ProgressStore) -> None:
+    await store.save("movie:1", 30.0, 6000)
+    assert await store.get("movie:1") is not None  # exactly 30 s is stored
+    await store.save("movie:2", 950, 1000)
+    assert await store.get("movie:2") is not None  # exactly 95% is kept
+    await store.save("movie:2", 951, 1000)
+    assert await store.get("movie:2") is None
+    assert MAX_ENTRIES == 400
+
+
+@pytest.mark.parametrize(
+    ("position", "duration"), [(float("nan"), 1000), (100, float("nan")), (float("inf"), 0)]
+)
+async def test_non_finite_values_are_ignored(
+    store: ProgressStore, position: float, duration: float
+) -> None:
+    await store.save("movie:1", position, duration)
+    assert await store.recent() == []

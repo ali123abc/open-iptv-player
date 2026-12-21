@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import math
 import sqlite3
 import threading
 import time
@@ -67,6 +68,8 @@ def default_path(account: Credentials | None = None) -> Path:
 
 
 class ProgressStore:
+    """Pass ``default_path(account)`` as ``path`` so each account keeps its own progress."""
+
     def __init__(
         self,
         path: Path | str | None = None,
@@ -91,8 +94,12 @@ class ProgressStore:
         """Record where playback reached; called every few seconds and on stop.
 
         Under 30 s nothing is stored. Past 95% (with a known duration) the entry is
-        removed, so finished items leave Continue Watching.
+        removed, so finished items leave Continue Watching. Pass the duration the player
+        reports: provider durations are often missing or wrong. Non-finite values from
+        the player are ignored rather than raised, so progress never breaks playback.
         """
+        if not (math.isfinite(position) and math.isfinite(duration)):
+            return
         if position < MIN_POSITION_SECS:
             return
         if duration > 0 and position / duration > FINISHED_RATIO:
