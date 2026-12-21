@@ -34,6 +34,7 @@ from iptv_core.secrets import (
     load_credentials,
     load_guide_url,
     save_credentials,
+    save_guide_url,
 )
 from iptv_core.settings import Settings, load_settings, save_settings
 
@@ -86,6 +87,7 @@ class App:
             on_category_opened=self.category_remembered("live"),
             on_sign_out=self.sign_out,
             start_category=self.settings.last_category.get("live"),
+            on_guide_source=self.set_guide_source,
         )
         self.live_view = view
         search = SearchView(
@@ -119,7 +121,33 @@ class App:
             log.warning("Guide unavailable: %s", type(exc).__name__)
             return
         self.guide = Guide(store, await asyncio.to_thread(load_guide_url))
-        await self.guide.refresh_if_stale()
+        await self._guide_to_screen()  # what is already stored shows at once
+        if await self.guide.refresh_if_stale():
+            await self._guide_to_screen()
+
+    async def _guide_to_screen(self) -> None:
+        if self.live_view is not None:
+            await self.live_view.guide_updated(self.guide)
+
+    async def set_guide_source(self, url: str) -> None:
+        try:
+            await asyncio.to_thread(save_guide_url, url)
+        except SecretStoreError:
+            self.page.show_dialog(ft.SnackBar(ft.Text("The guide source couldn't be saved.")))
+            return
+        if self.guide is None:
+            return
+        self.guide.url = url.strip() or None
+        if self._guide_task:
+            self._guide_task.cancel()
+
+        async def refresh() -> None:
+            assert self.guide is not None
+            await self._guide_to_screen()
+            if await self.guide.refresh_if_stale(force=True):
+                await self._guide_to_screen()
+
+        self._guide_task = asyncio.create_task(refresh())
 
     def _vod_view(self, kind: VodKind) -> VodView:
         assert self.catalogue is not None and self.client is not None

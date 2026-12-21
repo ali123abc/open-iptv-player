@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import time
 from collections.abc import Awaitable, Callable
 
 import flet as ft
 
+from iptv_app.guide_service import Guide, NowNext
 from iptv_app.live_browser import FAVOURITES, RECENT, LiveBrowser
 from iptv_core.models import LiveChannel
 
-ROW_HEIGHT = 56
+ROW_HEIGHT = 64
 SEARCH_DELAY = 0.25  # seconds of quiet typing before searching
 NO_MATCH = "No channels match."
 NO_FAVOURITES = "No favourites yet. Click the star next to a channel to add it here."
@@ -43,8 +46,14 @@ class LiveView(ft.Container):
         on_category_opened: Callable[[str], Awaitable[None]],
         on_sign_out: Callable[[], Awaitable[None]],
         start_category: str | None = None,
+        on_guide_source: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         self.browser = browser
+        self.guide: Guide | None = None
+        self.on_guide_source = on_guide_source
+        self._now: dict[str, NowNext] = {}
+        self._looked_up: set[str] = set()
+        self._guide_task: asyncio.Task[None] | None = None
         self.on_play = on_play
         self.on_category_opened = on_category_opened
         self.start_category = start_category
@@ -70,6 +79,9 @@ class LiveView(ft.Container):
                 ft.Text("Live TV", size=22, weight=ft.FontWeight.BOLD),
                 self.search_box,
                 ft.IconButton(ft.Icons.REFRESH, tooltip="Update channels", on_click=self._refresh),
+                ft.IconButton(
+                    ft.Icons.EVENT_NOTE, tooltip="TV guide source", on_click=self._guide_clicked
+                ),
                 ft.IconButton(ft.Icons.LOGOUT, tooltip="Sign out", on_click=sign_out),
             ],
             spacing=16,
@@ -153,6 +165,7 @@ class LiveView(ft.Container):
         if self.browser.has_more:
             rows.append(ft.TextButton("Show more", on_click=self._more))
         self.channels.controls = rows
+        self._want_guide()
         hints = (NO_MATCH, NO_FAVOURITES, NO_RECENT)
         if self.search_box.value and not self.browser.channels:
             self.message.value = NO_MATCH
@@ -178,8 +191,100 @@ class LiveView(ft.Container):
                 on_click=self._star_clicked(channel),
             )
         return ft.ListTile(
-            leading=_logo(channel), title=ft.Text(channel.name), trailing=trailing, on_click=play
+            leading=_logo(channel),
+            title=ft.Text(channel.name, no_wrap=True),
+            subtitle=self._on_now(channel.name),
+            trailing=trailing,
+            on_click=play,
         )
+
+    def _on_now(self, name: str) -> ft.Control | None:
+        info = self._now.get(name)
+        if info is None or info.now is None:
+            return None
+        return ft.Column(
+            [
+                ft.Text(info.now.title, size=12, color=ft.Colors.GREY_400, no_wrap=True),
+                ft.ProgressBar(value=info.progress(time.time()), bar_height=3, width=160),
+            ],
+            spacing=2,
+        )
+
+    # ---- Guide ----------------------------------------------------------------------
+
+    async def guide_updated(self, guide: Guide | None) -> None:
+        """New guide data (or none): look up the rows again."""
+        self.guide = guide
+        self._now, self._looked_up = {}, set()
+        await self._lookup_guide()
+
+    def _want_guide(self) -> None:
+        """Look up rows not yet seen, in the background: the guide never delays the list."""
+        names = {c.name for c in self.browser.channels} - self._looked_up
+        if self.guide is None or not self.guide.enabled or not names:
+            return
+        if self._guide_task is None or self._guide_task.done():
+            self._guide_task = asyncio.create_task(self._lookup_guide())
+
+    async def _lookup_guide(self) -> None:
+        if self.guide is None:
+            self._show_channels()
+            return
+        while True:  # rows can change while a lookup runs: catch up before drawing
+            names = [c.name for c in self.browser.channels if c.name not in self._looked_up]
+            if not names:
+                break
+            self._now.update(await self.guide.lookup(names))
+            self._looked_up.update(names)
+        self._show_channels()
+        with contextlib.suppress(RuntimeError):  # not on screen
+            self.update()
+
+    def guide_dialog(self) -> ft.AlertDialog:
+        field = ft.TextField(
+            label="Guide (XMLTV) address",
+            hint_text="Leave empty to turn the guide off",
+            password=True,
+            can_reveal_password=True,
+            autofocus=True,
+            value=self.guide.url if self.guide and self.guide.url else "",
+            width=480,
+        )
+
+        async def save(_: ft.Event[ft.TextButton]) -> None:
+            dialog.open = False
+            with contextlib.suppress(RuntimeError):
+                dialog.update()
+            if self.on_guide_source is not None:
+                await self.on_guide_source(field.value or "")
+
+        async def cancel(_: ft.Event[ft.TextButton]) -> None:
+            dialog.open = False
+            with contextlib.suppress(RuntimeError):
+                dialog.update()
+
+        dialog = ft.AlertDialog(
+            title=ft.Text("TV guide source"),
+            content=ft.Column(
+                [
+                    ft.Text(
+                        "Paste an XMLTV address, such as your provider's xmltv.php link. "
+                        "It is kept in the system keychain.",
+                        size=12,
+                    ),
+                    field,
+                ],
+                tight=True,
+            ),
+            actions=[
+                ft.TextButton("Cancel", on_click=cancel),
+                ft.TextButton("Save", on_click=save),
+            ],
+        )
+        return dialog
+
+    async def _guide_clicked(self, _: ft.Event[ft.IconButton]) -> None:
+        self.page.show_dialog(self.guide_dialog())
 
     def _star_clicked(
         self, channel: LiveChannel
