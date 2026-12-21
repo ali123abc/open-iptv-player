@@ -1,9 +1,11 @@
-"""App entry point: opens Live TV for the saved account, or the sign-in screen."""
+"""App entry point: Live TV, Movies and Series for the saved account, or sign-in."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
+from typing import Literal
 
 import flet as ft
 
@@ -12,9 +14,12 @@ from iptv_app.playback import OneStream
 from iptv_app.views.live import LiveView
 from iptv_app.views.player import PlayerView
 from iptv_app.views.sign_in import sign_in_view
+from iptv_app.views.vod import VodView
+from iptv_app.vod_browser import VodBrowser, VodKind
 from iptv_core import Credentials, XtreamClient
 from iptv_core.cache import Catalogue, default_path
-from iptv_core.models import LiveChannel
+from iptv_core.filters import CatalogueFilter
+from iptv_core.models import LiveChannel, Movie, Series
 from iptv_core.secrets import (
     SecretStoreError,
     clear_credentials,
@@ -33,6 +38,9 @@ class App:
         self.client: XtreamClient | None = None
         self.catalogue: Catalogue | None = None
         self.live_view: LiveView | None = None
+        self.sections: list[ft.Control] = []
+        self.section = ft.Container(expand=True)
+        self.home: ft.Control | None = None
         self.streams = OneStream()
 
     async def start(self) -> None:
@@ -54,24 +62,65 @@ class App:
         self.catalogue = await asyncio.to_thread(Catalogue, default_path(creds))
         view = LiveView(
             LiveBrowser(self.catalogue, self.client),
-            on_play=self.play,
-            on_category_opened=self.remember_category,
+            on_play=self.play_channel,
+            on_category_opened=self.category_remembered("live"),
             on_sign_out=self.sign_out,
             start_category=self.settings.last_category.get("live"),
         )
         self.live_view = view
-        self.show(view)
+        self.sections = [view, self._vod_view("movie"), self._vod_view("series")]
+        self.section.content = view
+        rail = ft.NavigationRail(
+            selected_index=0,
+            label_type=ft.NavigationRailLabelType.ALL,
+            destinations=[
+                ft.NavigationRailDestination(icon=ft.Icons.LIVE_TV, label="Live TV"),
+                ft.NavigationRailDestination(icon=ft.Icons.MOVIE, label="Movies"),
+                ft.NavigationRailDestination(icon=ft.Icons.TV, label="Series"),
+            ],
+            on_change=self._section_changed,
+        )
+        self.home = ft.Row([rail, ft.VerticalDivider(width=1), self.section], expand=True)
+        self.show(self.home)
         await view.start()
 
-    async def play(self, channel: LiveChannel) -> None:
-        client = self.client
-        if client is None:
-            return
-        url = client.live_url(channel.stream_id, self.settings.live_format)
+    def _vod_view(self, kind: VodKind) -> VodView:
+        assert self.catalogue is not None and self.client is not None
+        browser = VodBrowser(
+            self.catalogue, self.client, kind, CatalogueFilter.from_settings(self.settings)
+        )
+        return VodView(
+            browser,
+            on_open=self.open_title,
+            on_category_opened=self.category_remembered(kind),
+            start_category=self.settings.last_category.get(kind),
+        )
 
+    async def _section_changed(self, e: ft.Event[ft.NavigationRail]) -> None:
+        index = e.control.selected_index or 0
+        view = self.sections[index]
+        self.section.content = view
+        self.section.update()
+        if isinstance(view, VodView):
+            await view.start()
+
+    async def play_channel(self, channel: LiveChannel) -> None:
+        if self.client is not None:
+            await self.play(
+                channel.name, self.client.live_url(channel.stream_id, self.settings.live_format)
+            )
+
+    async def open_title(self, item: Movie | Series) -> None:
+        if isinstance(item, Movie):
+            if self.client is not None:
+                await self.play(item.name, self.client.movie_url(item))
+        else:
+            self.page.show_dialog(ft.SnackBar(ft.Text("Series episodes are coming soon.")))
+
+    async def play(self, title: str, url: str) -> None:
         async def start() -> PlayerView:
             # Runs only after the previous stream has been released.
-            player = PlayerView(channel.name, url, on_back=self.back_to_channels)
+            player = PlayerView(title, url, on_back=self.back_to_home)
             self.show(player)
             return player
 
@@ -79,21 +128,30 @@ class App:
             await self.streams.open(start)
         except Exception:
             log.warning("Could not start the player")
-            await self.back_to_channels()
+            await self.back_to_home()
             self.page.show_dialog(ft.SnackBar(ft.Text("The player couldn't start.")))
 
-    async def back_to_channels(self) -> None:
+    async def back_to_home(self) -> None:
         await self.streams.close()
-        if self.live_view is not None:
-            self.show(self.live_view)
+        if self.home is not None:
+            self.show(self.home)
 
-    async def remember_category(self, category_id: str) -> None:
-        self.settings.last_category["live"] = category_id
-        await asyncio.to_thread(save_settings, self.settings)
+    def category_remembered(
+        self, kind: VodKind | Literal["live"]
+    ) -> Callable[[str], Awaitable[None]]:
+        async def remember(category_id: str) -> None:
+            self.settings.last_category[kind] = category_id
+            await asyncio.to_thread(save_settings, self.settings)
+
+        return remember
 
     async def close_account(self) -> None:
         await self.streams.close()
-        self.live_view = None
+        for section in self.sections:
+            if isinstance(section, VodView):
+                section.close()
+        self.live_view = self.home = None
+        self.sections = []
         if self.client:
             await self.client.aclose()
         if self.catalogue:

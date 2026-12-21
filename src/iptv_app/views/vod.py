@@ -99,6 +99,12 @@ class VodView(ft.Container):
         await self._show_categories()
         self._sync_task = asyncio.create_task(self._sync(force=False))
 
+    def close(self) -> None:
+        """Stop background work, e.g. on sign-out, before the client is closed."""
+        for task in (self._sync_task, self._search_task):
+            if task:
+                task.cancel()
+
     async def _sync(self, force: bool) -> None:
         """Runs as ``_sync_task``; Refresh does nothing while one is running."""
         try:
