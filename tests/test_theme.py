@@ -83,6 +83,8 @@ def test_apply_theme_colours_the_page(theme: Theme) -> None:
     assert page.theme_mode is ft.ThemeMode.DARK
     scheme = page.dark_theme.color_scheme
     assert scheme == color_scheme(theme.palette)
+    assert page.dark_theme.text_theme == text_theme(theme)
+    assert page.dark_theme.font_family == theme.fonts.body
     for role in ("surface", "surface_container", "primary", "tertiary", "error"):
         text = "on_surface" if role == "surface_container" else f"on_{role}"
         assert contrast(getattr(scheme, text), getattr(scheme, role)) >= 4.5, role

@@ -50,7 +50,14 @@ class _DetailView(ft.Container):
         header = ft.Row(
             [
                 ft.IconButton(ft.Icons.ARROW_BACK, tooltip="Back", on_click=back),
-                ft.Text(title, theme_style=ft.TextThemeStyle.HEADLINE_LARGE, expand=True),
+                ft.Text(
+                    title,
+                    theme_style=ft.TextThemeStyle.HEADLINE_LARGE,
+                    max_lines=2,
+                    overflow=ft.TextOverflow.ELLIPSIS,
+                    tooltip=title,
+                    expand=True,
+                ),
                 self.star,
             ]
         )
