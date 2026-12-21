@@ -1,9 +1,13 @@
+# Security scan (ADR 0011): on main, nightly, and on release PRs. Feature PRs skip it.
 name: CodeQL
 
 on:
+  push:
+    branches: [main]
   pull_request:
   schedule:
-    - cron: "17 6 * * 1"
+    - cron: "17 3 * * *"
+  workflow_dispatch:
 
 permissions:
   security-events: write
@@ -11,6 +15,7 @@ permissions:
 
 jobs:
   analyze:
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

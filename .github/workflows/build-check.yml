@@ -1,0 +1,29 @@
+# Builds the macOS and Windows apps without publishing them (ADR 0011): on main,
+# nightly, and on release PRs. Tagged releases build from release-please.yml instead.
+name: Build check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "34 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: build-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release-please--')
+    uses: ./.github/workflows/build.yml
+    with:
+      tag_name: ""
+    permissions:
+      # build.yml asks for write so it can attach files to a release; with an empty
+      # tag_name it only uploads workflow artifacts.
+      contents: write
