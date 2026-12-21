@@ -130,14 +130,14 @@ _QUALITY = re.compile(
 _NON_WORD = re.compile(r"[^\w+]+")
 
 
-def normalise_name(name: str) -> str:
+def normalise_name(name: str, *, strip_prefix: bool = True) -> str:
     """Reduce a channel name to a matching key: ``"UK | BBC One HD"`` -> ``"bbc one"``.
 
     Keeps ``+1`` so timeshift channels stay distinct.
     """
     text = unicodedata.normalize("NFKD", name)
     text = "".join(c for c in text if not unicodedata.combining(c))
-    text = _PREFIX.sub("", text)
+    text = _PREFIX.sub("", text) if strip_prefix else text
     text = _QUALITY.sub(" ", text)
     text = _NON_WORD.sub(" ", text.lower().replace("+", " +"))
     return " ".join(text.replace("_", " ").split())
@@ -167,4 +167,6 @@ class ChannelMatcher:
         override = self._overrides.get(provider_name.casefold())
         if override:
             return override
-        return self._by_key.get(normalise_name(provider_name))
+        # The whole name first, so "CNN: Live" is not cut to "live" when CNN is listed.
+        whole = self._by_key.get(normalise_name(provider_name, strip_prefix=False))
+        return whole or self._by_key.get(normalise_name(provider_name))
