@@ -1,0 +1,104 @@
+"""State behind the Movies and Series screens, kept free of widgets so it can be tested.
+
+Like Live TV, it browses one category at a time from the local catalogue and searches
+through the cache, never loading a whole catalogue (CLAUDE.md rule 3). Unlike Live TV,
+categories and titles pass through the language filter (``iptv_core.filters``).
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Literal
+
+from iptv_core import AuthError, XtreamClient, XtreamError
+from iptv_core.cache import Catalogue, Item
+from iptv_core.filters import CatalogueFilter
+from iptv_core.models import Category, Movie, Series
+from iptv_core.redact import redact
+
+log = logging.getLogger(__name__)
+
+VodKind = Literal["movie", "series"]
+PAGE_SIZE = 120
+SEARCH_LIMIT = 200
+NOUN: dict[VodKind, str] = {"movie": "movies", "series": "series"}
+
+
+@dataclass
+class VodBrowser:
+    catalogue: Catalogue
+    client: XtreamClient
+    kind: VodKind
+    language: CatalogueFilter = field(default_factory=CatalogueFilter)
+    categories: list[Category] = field(default_factory=list)
+    hidden_categories: int = 0
+    category_id: str | None = None
+    items: list[Movie | Series] = field(default_factory=list)
+    has_more: bool = False
+    _offset: int = 0
+
+    async def load_categories(self) -> None:
+        every = await self.catalogue.categories(self.kind)
+        self.categories = self.language.filter_categories(every)
+        self.hidden_categories = len(every) - len(self.categories)
+
+    async def refresh_if_stale(self, force: bool = False) -> str | None:
+        """Sync this kind when the cache is old. Returns an error message, if any.
+
+        On failure the cached list stays usable.
+        """
+        if not force and not await self.catalogue.is_stale(self.kind):
+            return None
+        noun = NOUN[self.kind]
+        try:
+            await self.catalogue.sync(self.client, kinds=[self.kind])
+        except AuthError:
+            return (
+                "The server no longer accepts this account (it may have expired). "
+                "Showing the saved list; sign out and in again to check."
+            )
+        except XtreamError as exc:
+            # No traceback: the chained httpx error can hold the URL with credentials.
+            log.warning("%s sync failed: %s", noun.capitalize(), redact(str(exc)))
+            return f"Couldn't update the {noun} list. Showing the saved list."
+        await self.load_categories()
+        return None
+
+    async def open_category(self, category_id: str) -> None:
+        self.category_id = category_id
+        self.items = []
+        self._offset = 0
+        await self.load_more()
+
+    async def load_more(self) -> None:
+        if self.category_id is None:
+            return
+        page = await self.catalogue.items_in_category(
+            self.kind, self.category_id, limit=PAGE_SIZE + 1, offset=self._offset
+        )
+        self.has_more = len(page) > PAGE_SIZE
+        page = page[:PAGE_SIZE]
+        self._offset += len(page)
+        self.items += self._keep(page)
+
+    async def search(self, text: str) -> None:
+        """Replace the list with matches; empty text goes back to the category."""
+        if not text.strip():
+            if self.category_id is not None:
+                await self.open_category(self.category_id)
+            return
+        hits = await self.catalogue.search(text, kinds=[self.kind], limit=SEARCH_LIMIT)
+        allowed = {c.category_id for c in self.categories}
+        self.items = [
+            i for i in self._keep(hits) if not self.language.enabled or i.category_id in allowed
+        ]
+        self.has_more = False
+
+    def _keep(self, items: Sequence[Item]) -> list[Movie | Series]:
+        return [
+            i
+            for i in items
+            if isinstance(i, Movie | Series) and self.language.title_allowed(i.name)
+        ]
