@@ -18,6 +18,7 @@ from iptv_core import XtreamClient
 from iptv_core.cache import Catalogue
 from iptv_core.favourites import Favourites
 from iptv_core.models import Category, LiveChannel
+from iptv_core.recents import Recents
 
 
 @pytest.fixture
@@ -240,3 +241,76 @@ async def test_star_button_and_saved_start_category(
         assert view.message.value == ""
     finally:
         favs.close()
+
+
+async def test_recent_lists_played_channels_and_survives_store_errors(
+    cat: Catalogue, client: XtreamClient, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    news = LiveChannel(stream_id=101, name="Demo News HD", category_id="1")
+    sport = LiveChannel(stream_id=102, name="Demo Sport 4K", category_id="1")
+    await cat.store("live", [Category(category_id="1", category_name="News")], {"1": [news]})
+    recents = Recents(tmp_path / "library.sqlite3")
+    try:
+        b = LiveBrowser(cat, client, recents=recents)
+        await b.load_categories()
+        assert [c.category_id for c in b.sidebar()] == [live_browser.RECENT, "1"]
+        await b.open_category(live_browser.RECENT)
+        assert b.channels == []
+        favs = LiveBrowser(
+            cat, client, favourites=Favourites(tmp_path / "f.sqlite3"), recents=recents
+        )
+        assert [c.category_id for c in favs.sidebar()][:2] == [
+            live_browser.FAVOURITES,
+            live_browser.RECENT,
+        ]
+        assert favs.favourites is not None
+        favs.favourites.close()
+        await b.record_play(news)
+        await b.record_play(sport)  # the open Recent list follows along
+        assert [c.stream_id for c in b.channels] == [102, 101]
+        assert b.has_more is False
+
+        recents.close()  # a broken store must not stop playback
+        with caplog.at_level(logging.WARNING):
+            await b.record_play(news)
+        assert "Could not save the recent channel: ProgrammingError" in caplog.text
+    finally:
+        recents.close()
+
+
+async def test_view_shows_recent_hint_and_records_on_play(
+    cat: Catalogue, client: XtreamClient, tmp_path: Path
+) -> None:
+    news = LiveChannel(stream_id=101, name="Demo News HD", category_id="1")
+    await cat.store("live", [Category(category_id="1", category_name="News")], {"1": [news]})
+    recents = Recents(tmp_path / "library.sqlite3")
+    played: list[str] = []
+
+    async def on_play(channel: LiveChannel) -> None:
+        played.append(channel.name)
+
+    async def noop(*_: object) -> None:
+        return None
+
+    try:
+        view = LiveView(
+            LiveBrowser(cat, client, recents=recents),
+            on_play=on_play,
+            on_category_opened=noop,
+            on_sign_out=noop,
+        )
+        view.update = lambda: None  # type: ignore[method-assign]  # not on a page
+        await view.browser.load_categories()
+        await view._show_categories()
+        await view._open(live_browser.RECENT)
+        assert view.message.value == views_live.NO_RECENT
+        await view._open("1")
+        row = view.channels.controls[0]
+        assert isinstance(row, ft.ListTile) and row.on_click is not None
+        await row.on_click(None)  # type: ignore[arg-type, func-returns-value, misc]
+        assert played == ["Demo News HD"]
+        await view._open(live_browser.RECENT)
+        assert [c.name for c in view.browser.channels] == ["Demo News HD"]
+        assert view.message.value == ""
+    finally:
+        recents.close()
