@@ -84,7 +84,7 @@ jobs:
               $s = New-Object System.Drawing.Bitmap $i, $w, $h
               $s.Save("$PWD\small.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)'
           fi
-          echo "B64START"; base64 small.jpg | tr -d '\n' | fold -w 4000; echo; echo "B64END"
+          echo "B64START"; base64 < small.jpg | tr -d '\n' | fold -w 4000; echo; echo "B64END"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
