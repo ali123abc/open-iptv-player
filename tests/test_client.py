@@ -6,7 +6,7 @@ import respx
 
 from conftest import load
 from iptv_core import AuthError, XtreamClient, XtreamError
-from iptv_core.models import Movie, MovieInfo
+from iptv_core.models import Movie, MovieInfo, SeriesInfo
 
 
 async def test_account_info_parses_string_numbers(
@@ -171,3 +171,109 @@ def test_container_extension_is_url_safe(raw: object, expected: str) -> None:
 def test_movie_info_backdrop_shapes(raw: object, expected: str | None) -> None:
     info = MovieInfo.model_validate({"info": {"backdrop_path": raw}, "movie_data": {}})
     assert info.backdrop == expected
+
+
+async def test_series_info_groups_episodes_by_season(
+    client: XtreamClient, api: respx.MockRouter
+) -> None:
+    api.get("/player_api.php", params={"action": "get_series_info", "series_id": "701"}).respond(
+        json=load("series_info")
+    )
+    info = await client.series_info(701)
+    assert info.name == "Demo Drama Series"
+    assert info.rating == 8.1
+    assert info.backdrop == "http://img.example.invalid/backdrops/701.jpg"
+    assert info.director is None
+    assert [s.season_number for s in info.seasons] == [1, 2]
+    assert info.seasons[0].episode_count == 2 and info.seasons[1].cover is None
+    assert info.season_numbers == [1, 2]
+    pilot, middle = info.episodes_in(1)
+    assert (pilot.id, pilot.episode_num, pilot.title) == (9001, 1, "S1E1 Pilot")
+    assert pilot.container_extension == "mp4"
+    assert pilot.duration_secs == 2640 and pilot.plot == "The start."
+    assert middle.duration_secs is None and middle.image is None
+    (s2e1,) = info.episodes_in(2)
+    assert (s2e1.season, s2e1.container_extension, s2e1.duration_secs) == (2, "mkv", 2700)
+    assert s2e1.plot is None
+    assert info.episodes_in(3) == []
+    assert client.episode_url(s2e1.id, s2e1.container_extension).endswith(
+        "/series/demo_user/demo_pass/9003.mkv"
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        [],
+        {"info": [], "seasons": [], "episodes": []},
+        {"info": {}, "seasons": None, "episodes": None},
+    ],
+)
+def test_series_info_empty_shapes(body: object) -> None:
+    info = SeriesInfo.model_validate(body)
+    assert info.name is None and info.seasons == [] and info.episodes == {}
+    assert info.season_numbers == []
+
+
+def test_series_info_episodes_as_list_of_seasons() -> None:
+    body = {
+        "info": {"name": "Listed"},
+        "episodes": [
+            [{"id": "1", "season": "1", "episode_num": "1"}],
+            [
+                {"id": "2", "season": 2, "episode_num": 1},
+                {"id": "3", "season": 2, "episode_num": 2},
+            ],
+        ],
+    }
+    info = SeriesInfo.model_validate(body)
+    assert info.season_numbers == [1, 2]
+    assert [e.id for e in info.episodes_in(2)] == [2, 3]
+    assert info.seasons == []
+
+
+def test_series_info_mixed_keys_and_bad_rows() -> None:
+    body = {
+        "seasons": [{"season_number": ""}, {"name": "no number"}, {"season_number": "1"}],
+        "episodes": [
+            [
+                {"id": "1", "season": "1", "episode_num": ""},
+                {"id": "2", "season": 1, "episode_num": "1"},
+                {"title": "no id", "season": 1},
+                {"id": "", "season": 1},
+            ],
+            [{"id": "5", "season": "S?"}],
+        ],
+    }
+    info = SeriesInfo.model_validate(body)
+    assert [s.season_number for s in info.seasons] == [1]
+    assert [e.id for e in info.episodes_in(1)] == [2, 1]  # missing episode_num sorts last
+    assert [e.id for e in info.episodes_in(0)] == [5]
+
+
+def test_series_info_dict_shapes() -> None:
+    body = {"episodes": {"": [{"id": 7}], "3": {"0": {"id": 8}, "1": {"id": 9}}}}
+    info = SeriesInfo.model_validate(body)
+    assert info.season_numbers == [0, 3]
+    assert [e.id for e in info.episodes_in(3)] == [8, 9]
+
+
+@pytest.mark.parametrize(
+    ("episodes", "expected"),
+    [
+        ([{"id": 1, "season": 1}, {"id": 2, "season": "2"}], {1: [1], 2: [2]}),
+        ({"1": {"id": 3}}, {1: [3]}),
+        ({"1": None, "2": "x"}, {}),
+    ],
+)
+def test_series_info_flat_and_odd_episode_shapes(
+    episodes: object, expected: dict[int, list[int]]
+) -> None:
+    info = SeriesInfo.model_validate({"episodes": episodes})
+    assert {n: [e.id for e in eps] for n, eps in info.episodes.items()} == expected
+
+
+async def test_series_info_rejected_login(client: XtreamClient, api: respx.MockRouter) -> None:
+    api.get("/player_api.php").respond(401)
+    with pytest.raises(AuthError):
+        await client.series_info(701)

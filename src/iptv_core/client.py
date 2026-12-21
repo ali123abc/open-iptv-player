@@ -15,7 +15,15 @@ import httpx
 from pydantic import TypeAdapter
 
 from iptv_core.credentials import Credentials
-from iptv_core.models import AccountInfo, Category, LiveChannel, Movie, MovieInfo, Series
+from iptv_core.models import (
+    AccountInfo,
+    Category,
+    LiveChannel,
+    Movie,
+    MovieInfo,
+    Series,
+    SeriesInfo,
+)
 from iptv_core.redact import redact
 
 log = logging.getLogger(__name__)
@@ -92,6 +100,12 @@ class XtreamClient:
 
     async def series(self, category_id: str) -> list[Series]:
         return _series.validate_python(await self._get("get_series", category_id=category_id))
+
+    async def series_info(self, series_id: int) -> SeriesInfo:
+        """Detail for one series, with episodes grouped by season number."""
+        return SeriesInfo.model_validate(
+            await self._get("get_series_info", series_id=str(series_id))
+        )
 
     # ---- Stream URLs ----------------------------------------------------------------
 
