@@ -70,7 +70,11 @@ def test_apply_theme_colours_the_page(theme: Theme) -> None:
     page = SimpleNamespace(theme_mode=None, dark_theme=None)
     apply_theme(cast(ft.Page, page), theme)
     assert page.theme_mode is ft.ThemeMode.DARK
-    assert page.dark_theme.color_scheme == color_scheme(theme.palette)
+    scheme = page.dark_theme.color_scheme
+    assert scheme == color_scheme(theme.palette)
+    for role in ("surface", "surface_container", "primary", "tertiary", "error"):
+        text = "on_surface" if role == "surface_container" else f"on_{role}"
+        assert contrast(getattr(scheme, text), getattr(scheme, role)) >= 4.5, role
 
 
 def test_only_the_theme_module_names_colours() -> None:
@@ -79,5 +83,6 @@ def test_only_the_theme_module_names_colours() -> None:
             continue
         source = path.read_text(encoding="utf-8")
         literals = set(re.findall(r"\bColors\.(\w+)", source)) - ROLES
-        literals |= set(re.findall(r"#[0-9A-Fa-f]{6}\b", source))
+        literals |= set(re.findall(r"#[0-9A-Fa-f]{3,8}\b", source))
+        literals |= set(re.findall(r"color=[\"'](\w+)", source))
         assert not literals, f"{path.name} uses {sorted(literals)}; use a colour role"
