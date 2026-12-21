@@ -70,21 +70,6 @@ jobs:
           fi
           kill "$pid" 2>/dev/null || true
           cat smoke.log
-      - name: TEMP debug - print small screenshot
-        if: always()
-        shell: bash
-        run: |
-          if [ "${{ matrix.target }}" = macos ]; then
-            sips -Z 900 -s format jpeg -s formatOptions 60 smoke.png --out small.jpg >/dev/null
-          else
-            powershell -NoProfile -Command '
-              Add-Type -AssemblyName System.Drawing
-              $i = [System.Drawing.Image]::FromFile("$PWD\smoke.png")
-              $w = 900; $h = [int]($i.Height * $w / $i.Width)
-              $s = New-Object System.Drawing.Bitmap $i, $w, $h
-              $s.Save("$PWD\small.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)'
-          fi
-          echo "B64START"; base64 < small.jpg | tr -d '\n' | fold -w 4000; echo; echo "B64END"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
