@@ -172,6 +172,8 @@ class Episode(XtreamModel):
         info = _dict_or_empty(data.get("info"))
         return {
             **data,
+            "season": _as_int(data.get("season"), None),
+            "episode_num": _as_int(data.get("episode_num"), None),
             "duration_secs": info.get("duration_secs"),
             "plot": info.get("plot"),
             "image": info.get("movie_image"),
@@ -187,16 +189,40 @@ class Season(XtreamModel):
     air_date: OptStr = None
 
 
-def _episodes_by_season(value: Any) -> Any:
-    """Episodes come as ``{"1": [...]}``, as a list of per-season lists, or as ``[]``."""
+def _as_int(value: Any, default: int | None = 0) -> int | None:
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def _rows(value: Any) -> list[Any]:
+    """A season's episodes: a list, or a dict of rows keyed by position."""
     if isinstance(value, dict):
-        return value
-    grouped: dict[Any, list[Any]] = {}
-    if isinstance(value, list):
-        rows = [r for item in value for r in (item if isinstance(item, list) else [item])]
+        return list(value.values())
+    return value if isinstance(value, list) else [value]
+
+
+def _episodes_by_season(value: Any) -> Any:
+    """Group episodes by season number, whatever shape the panel sends.
+
+    Seen shapes: ``{"1": [...]}``, a list of per-season lists, and ``[]`` for none.
+    Season keys may be strings or ints; unparseable ones go to season 0. Rows without
+    an episode id cannot be played, so they are dropped rather than failing the series.
+    """
+    if isinstance(value, dict):
+        groups = [(_as_int(k), _rows(v)) for k, v in value.items()]
+    elif isinstance(value, list):
+        groups = [(None, _rows(item)) for item in value]
+    else:
+        return {}
+    grouped: dict[int, list[Any]] = {}
+    for key, rows in groups:
         for row in rows:
-            if isinstance(row, dict):
-                grouped.setdefault(row.get("season") or 0, []).append(row)
+            if not isinstance(row, dict) or _as_int(row.get("id"), None) is None:
+                continue
+            season = key if key is not None else _as_int(row.get("season"))
+            grouped.setdefault(season or 0, []).append(row)
     return grouped
 
 
@@ -232,9 +258,11 @@ class SeriesInfo(XtreamModel):
             "rating": info.get("rating"),
             "cover": info.get("cover"),
             "backdrop": info.get("backdrop_path"),
-            "seasons": [s for s in seasons if isinstance(s, dict)]
-            if isinstance(seasons, list)
-            else [],
+            "seasons": [
+                s
+                for s in (seasons if isinstance(seasons, list) else [])
+                if isinstance(s, dict) and _as_int(s.get("season_number"), None) is not None
+            ],
             "episodes": data.get("episodes"),
         }
 

@@ -230,3 +230,35 @@ def test_series_info_episodes_as_list_of_seasons() -> None:
     assert info.season_numbers == [1, 2]
     assert [e.id for e in info.episodes_in(2)] == [2, 3]
     assert info.seasons == []
+
+
+def test_series_info_mixed_keys_and_bad_rows() -> None:
+    body = {
+        "seasons": [{"season_number": ""}, {"name": "no number"}, {"season_number": "1"}],
+        "episodes": [
+            [
+                {"id": "1", "season": "1", "episode_num": ""},
+                {"id": "2", "season": 1, "episode_num": "1"},
+                {"title": "no id", "season": 1},
+                {"id": "", "season": 1},
+            ],
+            [{"id": "5", "season": "S?"}],
+        ],
+    }
+    info = SeriesInfo.model_validate(body)
+    assert [s.season_number for s in info.seasons] == [1]
+    assert [e.id for e in info.episodes_in(1)] == [2, 1]  # missing episode_num sorts last
+    assert [e.id for e in info.episodes_in(0)] == [5]
+
+
+def test_series_info_dict_shapes() -> None:
+    body = {"episodes": {"": [{"id": 7}], "3": {"0": {"id": 8}, "1": {"id": 9}}}}
+    info = SeriesInfo.model_validate(body)
+    assert info.season_numbers == [0, 3]
+    assert [e.id for e in info.episodes_in(3)] == [8, 9]
+
+
+async def test_series_info_rejected_login(client: XtreamClient, api: respx.MockRouter) -> None:
+    api.get("/player_api.php").respond(401)
+    with pytest.raises(AuthError):
+        await client.series_info(701)
