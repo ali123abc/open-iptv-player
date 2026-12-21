@@ -252,6 +252,17 @@ class App:
         if isinstance(self.section.content, VodView):
             await self.section.content.favourites_changed()
 
+    async def back_pressed(self, e: ft.Event[ft.View]) -> None:
+        """Android's Back button: one step back inside the app, then leave it."""
+        if self.streams.current is not None:
+            await e.control.confirm_pop(False)
+            await self.back_from_player()
+        elif self.detail_view is not None:
+            await e.control.confirm_pop(False)
+            await self.back_to_home()
+        else:
+            await e.control.confirm_pop(True)
+
     def category_remembered(
         self, kind: VodKind | Literal["live"]
     ) -> Callable[[str], Awaitable[None]]:
@@ -315,6 +326,9 @@ async def main(page: ft.Page) -> None:
         # Free the line's only connection even if the process lingers after the window.
         await app.close_account()
 
+    root = page.views[0]
+    root.can_pop = False  # ask us first, so Back doesn't leave the app mid-stream
+    root.on_confirm_pop = app.back_pressed
     page.on_close = on_close
     page.on_disconnect = on_close
     await app.start()
