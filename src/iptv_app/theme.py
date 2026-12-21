@@ -30,10 +30,40 @@ class Palette:
 
 
 @dataclass(frozen=True)
+class Metrics:
+    """Spacing and corners, in pixels. Views read them through ``metrics()``."""
+
+    gap_tiny: int
+    gap_small: int
+    gap: int
+    gap_large: int
+    margin: int  # around a whole screen
+    radius_small: int  # artwork and logos
+    radius: int  # rows, cards and list items
+
+
+@dataclass(frozen=True)
+class Fonts:
+    """Family names, each a key of ``FONT_FILES``."""
+
+    title: str
+    body: str
+
+
+@dataclass(frozen=True)
 class Theme:
     key: str  # saved in settings, so never change it
     name: str  # shown to people
     palette: Palette
+    metrics: Metrics
+    fonts: Fonts
+
+
+FONT_FILES = {
+    # Bundled in src/assets, so they load offline. Licences sit beside the files.
+    "Newsreader": "fonts/Newsreader-Medium.ttf",
+    "Figtree": "fonts/Figtree.ttf",
+}
 
 
 LATE_SHOW = Theme(
@@ -54,6 +84,16 @@ LATE_SHOW = Theme(
         error="#FF7B72",
         on_error="#3A0705",
     ),
+    metrics=Metrics(
+        gap_tiny=4,
+        gap_small=8,
+        gap=16,
+        gap_large=24,
+        margin=24,
+        radius_small=10,
+        radius=14,
+    ),
+    fonts=Fonts(title="Newsreader", body="Figtree"),
 )
 
 THEMES: dict[str, Theme] = {theme.key: theme for theme in (LATE_SHOW,)}
@@ -63,6 +103,49 @@ DEFAULT = LATE_SHOW
 def find_theme(key: str) -> Theme:
     """The theme saved in settings, or the default if this version doesn't have it."""
     return THEMES.get(key, DEFAULT)
+
+
+_active = DEFAULT
+
+
+def metrics() -> Metrics:
+    """Spacing and corners of the theme in use. Read when a control is built."""
+    return _active.metrics
+
+
+def text_theme(theme: Theme) -> ft.TextTheme:
+    """Text styles, used in views as ``theme_style=ft.TextThemeStyle.BODY_SMALL``.
+
+    The colour is explicit because a style without one is drawn in black.
+    """
+    fonts, colour = theme.fonts, theme.palette.text
+
+    def title(size: int) -> ft.TextStyle:
+        return ft.TextStyle(font_family=fonts.title, size=size, height=1.1, color=colour)
+
+    def body(size: int, weight: ft.FontWeight = ft.FontWeight.W_400) -> ft.TextStyle:
+        return ft.TextStyle(
+            font_family=fonts.body, size=size, weight=weight, letter_spacing=0, color=colour
+        )
+
+    semi = ft.FontWeight.W_600
+    return ft.TextTheme(
+        display_large=title(64),  # the title on a detail page
+        display_medium=title(48),
+        display_small=title(40),
+        headline_large=title(36),  # the name of a section
+        headline_medium=title(30),
+        headline_small=title(26),  # the title of a dialog
+        title_large=body(20, semi),
+        title_medium=body(16, semi),
+        title_small=body(14, semi),
+        body_large=body(16),
+        body_medium=body(15),
+        body_small=body(13),
+        label_large=body(15, semi),
+        label_medium=body(13, semi),
+        label_small=body(12, semi),
+    )
 
 
 def color_scheme(p: Palette) -> ft.ColorScheme:
@@ -106,8 +189,14 @@ def color_scheme(p: Palette) -> ft.ColorScheme:
 
 
 def apply_theme(page: ft.Page, theme: Theme) -> None:
-    """Colour the whole app. Safe to call again later with another theme."""
+    """Style the whole app. Safe to call again later with another theme."""
+    global _active
+    _active = theme
+    page.fonts = dict(FONT_FILES)
     page.theme_mode = ft.ThemeMode.DARK
     page.dark_theme = ft.Theme(
-        color_scheme=color_scheme(theme.palette), scaffold_bgcolor=theme.palette.background
+        color_scheme=color_scheme(theme.palette),
+        scaffold_bgcolor=theme.palette.background,
+        font_family=theme.fonts.body,
+        text_theme=text_theme(theme),
     )

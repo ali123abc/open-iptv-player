@@ -11,6 +11,7 @@ import flet as ft
 import flet_video as fv  # type: ignore[import-untyped]
 
 from iptv_app.playback import friendly_error
+from iptv_app.theme import metrics
 
 log = logging.getLogger(__name__)
 
@@ -24,7 +25,10 @@ class PlayerView(ft.Container):
         self._first_frame_logged = False
         self.error = ft.Text(color=ft.Colors.ERROR, visible=False, text_align=ft.TextAlign.CENTER)
         self.guide = ft.Text(
-            color=ft.Colors.ON_SURFACE_VARIANT, size=13, visible=False, no_wrap=True
+            color=ft.Colors.ON_SURFACE_VARIANT,
+            theme_style=ft.TextThemeStyle.BODY_SMALL,
+            visible=False,
+            no_wrap=True,
         )
         self.video = fv.Video(
             playlist=[fv.VideoMedia(url)],
@@ -47,7 +51,7 @@ class PlayerView(ft.Container):
             [
                 ft.IconButton(ft.Icons.ARROW_BACK, tooltip="Back", on_click=back),
                 ft.Column(
-                    [ft.Text(title, size=20, weight=ft.FontWeight.BOLD), self.guide],
+                    [ft.Text(title, theme_style=ft.TextThemeStyle.TITLE_LARGE), self.guide],
                     spacing=0,
                     expand=True,
                 ),
@@ -56,10 +60,16 @@ class PlayerView(ft.Container):
         )
         super().__init__(
             content=ft.Column(
-                [header, ft.Stack([self.video, ft.Container(self.error, padding=24)], expand=True)],
+                [
+                    header,
+                    ft.Stack(
+                        [self.video, ft.Container(self.error, padding=metrics().gap_large)],
+                        expand=True,
+                    ),
+                ],
                 expand=True,
             ),
-            padding=8,
+            padding=metrics().gap_small,
             expand=True,
         )
 

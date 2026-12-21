@@ -20,7 +20,7 @@ test:
 	uv run pytest -q
 
 run:                ## run the desktop app in development
-	uv run flet run src/iptv_app/main.py
+	uv run flet run src/main.py
 
 build-macos:
 	uv run flet build macos
