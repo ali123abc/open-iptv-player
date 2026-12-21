@@ -343,6 +343,8 @@ class LiveView(ft.Container):
         self.update()
 
     async def _refresh(self, _: ft.Event[ft.IconButton]) -> None:
+        if self.progress.visible:
+            return  # already updating
         await self._sync(force=True)
 
     async def _on_search_change(self, _: ft.Event[ft.TextField]) -> None:

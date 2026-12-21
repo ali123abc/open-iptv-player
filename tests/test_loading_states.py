@@ -90,3 +90,27 @@ async def test_live_first_load_shows_skeletons_then_retry_on_failure(
     assert seen == [12]
     assert view.channels.controls == []
     assert view.retry.visible and view.message.value == FAILED
+
+
+async def test_live_retry_recovers_and_ignores_clicks_while_updating(
+    cat: Catalogue, client: XtreamClient
+) -> None:
+    calls: list[bool] = []
+
+    class Browser(LiveBrowser):
+        async def refresh_if_stale(self, force: bool = False) -> str | None:
+            calls.append(force)
+            if len(calls) == 1:
+                return FAILED
+            await view._refresh(None)  # type: ignore[arg-type]  # click mid-update: ignored
+            return None
+
+    view = LiveView(
+        Browser(cat, client), on_play=_noop, on_category_opened=_noop, on_sign_out=_noop
+    )
+    view.update = lambda: None  # type: ignore[method-assign]
+    await view._sync(force=True)
+    assert view.retry.visible
+    await view._refresh(None)  # type: ignore[arg-type]
+    assert calls == [True, True]
+    assert not view.retry.visible and view.message.value != FAILED
