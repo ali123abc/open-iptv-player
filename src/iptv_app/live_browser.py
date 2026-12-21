@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from iptv_core import AuthError, XtreamClient, XtreamError
 from iptv_core.cache import Catalogue
+from iptv_core.favourites import Favourites
 from iptv_core.models import Category, LiveChannel
 from iptv_core.redact import redact
 
@@ -14,6 +15,7 @@ log = logging.getLogger(__name__)
 
 PAGE_SIZE = 300
 SEARCH_LIMIT = 200
+FAVOURITES = "favourites"  # pseudo category id; provider ids are numeric
 
 
 @dataclass
@@ -24,9 +26,33 @@ class LiveBrowser:
     category_id: str | None = None
     channels: list[LiveChannel] = field(default_factory=list)
     has_more: bool = False
+    favourites: Favourites | None = None
+    favourite_ids: set[int] = field(default_factory=set)
+    searching: bool = False
 
     async def load_categories(self) -> None:
         self.categories = await self.catalogue.categories("live")
+        if self.favourites:
+            self.favourite_ids = await self.favourites.ids("live")
+
+    def sidebar(self) -> list[Category]:
+        """The categories to list: Favourites first (when kept), then the provider's."""
+        if self.favourites is None:
+            return self.categories
+        return [Category(category_id=FAVOURITES, category_name="Favourites"), *self.categories]
+
+    async def toggle_favourite(self, channel: LiveChannel) -> bool:
+        """Star or unstar ``channel``; returns whether it is a favourite now."""
+        if self.favourites is None:
+            return False
+        starred = await self.favourites.toggle(channel)
+        if starred:
+            self.favourite_ids.add(channel.stream_id)
+        else:
+            self.favourite_ids.discard(channel.stream_id)
+            if self.category_id == FAVOURITES and not self.searching:
+                self.channels = [c for c in self.channels if c.stream_id != channel.stream_id]
+        return starred
 
     async def refresh_if_stale(self, force: bool = False) -> str | None:
         """Sync live channels when the cache is old. Returns an error message, if any.
@@ -51,11 +77,18 @@ class LiveBrowser:
 
     async def open_category(self, category_id: str) -> None:
         self.category_id = category_id
+        self.searching = False
         self.channels = []
         await self.load_more()
 
     async def load_more(self) -> None:
         if self.category_id is None:
+            return
+        if self.category_id == FAVOURITES:
+            if self.favourites and not self.channels:
+                items = await self.favourites.items("live")
+                self.channels = [c for c in items if isinstance(c, LiveChannel)]
+            self.has_more = False
             return
         page = await self.catalogue.items_in_category(
             "live", self.category_id, limit=PAGE_SIZE + 1, offset=len(self.channels)
@@ -70,5 +103,6 @@ class LiveBrowser:
                 await self.open_category(self.category_id)
             return
         hits = await self.catalogue.search(text, kinds=["live"], limit=SEARCH_LIMIT)
+        self.searching = True
         self.channels = [c for c in hits if isinstance(c, LiveChannel)]
         self.has_more = False
