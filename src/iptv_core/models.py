@@ -7,6 +7,7 @@ unknown fields and coerces leniently, so parsing quirks are handled here and now
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Annotated, Any
 
@@ -20,8 +21,30 @@ def _empty_to_none(value: Any) -> Any:
 
 
 OptStr = Annotated[str | None, BeforeValidator(_empty_to_none)]
-OptInt = Annotated[int | None, BeforeValidator(_empty_to_none)]
-OptFloat = Annotated[float | None, BeforeValidator(_empty_to_none)]
+
+
+def _to_float(value: Any) -> float | None:
+    """A finite number from an int, float or numeric string; ``None`` for anything else.
+
+    Optional numbers are nice-to-have metadata, so ``"N/A"`` or ``"45:00"`` must not
+    fail a whole page. Required IDs stay strict: they are needed to play.
+    """
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        number = float(value.strip() if isinstance(value, str) else value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _opt_int(value: Any) -> int | None:
+    number = _to_float(value)
+    return None if number is None else int(number)
+
+
+OptInt = Annotated[int | None, BeforeValidator(_opt_int)]
+OptFloat = Annotated[float | None, BeforeValidator(_to_float)]
 
 
 def _extension(value: Any) -> Any:
