@@ -15,3 +15,4 @@ Each file records one decision: context, decision, consequences. To change a dec
 | [0009](0009-mit-licence.md) | MIT licence | Accepted |
 | [0010](0010-live-streams-as-ts-on-desktop-m3u8-on-ios.md) | Live streams as .ts on desktop, .m3u8 on iOS | Accepted |
 | [0011](0011-tiered-ci-and-auto-merge-for-small-prs.md) | Tiered CI and auto-merge for small PRs | Accepted |
+| [0012](0012-watch-progress-in-its-own-per-account-sqlite-file.md) | Watch progress in its own per-account SQLite file | Accepted |
