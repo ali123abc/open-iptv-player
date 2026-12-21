@@ -15,70 +15,147 @@ from iptv_app.theme import metrics
 
 log = logging.getLogger(__name__)
 
+TITLE_WIDTH = 640  # fits beside Back in the narrowest window
+TRACK = ft.Colors.with_opacity(0.3, ft.Colors.ON_SURFACE)
+
+
+def _controls(top: list[ft.Control], live: bool) -> fv.MaterialDesktopVideoControls:
+    """The player's own bars in theme colours. They hide while the mouse is still."""
+    bottom: list[ft.Control | fv.VideoBarItem] = [
+        fv.VideoPlayOrPauseButton(),
+        fv.VideoVolumeButton(),
+        fv.VideoSpacer(),
+        fv.VideoFullscreenButton(),
+    ]
+    # A live channel can't be moved through, so it gets a badge in place of a position.
+    bottom.insert(2, _live_badge() if live else fv.VideoPositionIndicator())
+    return fv.MaterialDesktopVideoControls(
+        visible_on_mount=True,
+        display_seek_bar=not live,
+        top_button_bar=[*top],
+        bottom_button_bar=bottom,
+        button_bar_height=72,
+        button_bar_button_color=ft.Colors.ON_SURFACE,
+        seek_bar_height=5,
+        seek_bar_hover_height=8,
+        seek_bar_color=TRACK,
+        seek_bar_hover_color=TRACK,
+        seek_bar_buffer_color=TRACK,
+        seek_bar_position_color=ft.Colors.PRIMARY,
+        seek_bar_thumb_color=ft.Colors.PRIMARY,
+        volume_bar_color=TRACK,
+        volume_bar_active_color=ft.Colors.ON_SURFACE,
+        volume_bar_thumb_color=ft.Colors.ON_SURFACE,
+    )
+
+
+def _live_badge() -> ft.Control:
+    return ft.Container(
+        ft.Text("Live", theme_style=ft.TextThemeStyle.LABEL_MEDIUM, color=ft.Colors.ON_TERTIARY),
+        bgcolor=ft.Colors.TERTIARY,
+        border_radius=metrics().radius,
+        padding=ft.Padding.symmetric(horizontal=metrics().gap_small, vertical=metrics().gap_tiny),
+        margin=ft.Margin.only(left=metrics().gap_small),
+    )
+
 
 class PlayerView(ft.Container):
     """Shows one stream. ``release`` stops it and disposes the native player."""
 
-    def __init__(self, title: str, url: str, on_back: Callable[[], Awaitable[None]]) -> None:
+    def __init__(
+        self, title: str, url: str, on_back: Callable[[], Awaitable[None]], live: bool = False
+    ) -> None:
         self.title = title
         self._started = time.monotonic()
         self._first_frame_logged = False
-        self.error = ft.Text(color=ft.Colors.ERROR, visible=False, text_align=ft.TextAlign.CENTER)
-        self.guide = ft.Text(
-            color=ft.Colors.ON_SURFACE_VARIANT,
-            theme_style=ft.TextThemeStyle.BODY_SMALL,
-            visible=False,
-            no_wrap=True,
+
+        async def back(_: ft.Event[ft.IconButton] | ft.Event[ft.FilledButton]) -> None:
+            await on_back()
+
+        def heading(guide: ft.Text) -> ft.Control:
+            name = ft.Text(
+                title,
+                theme_style=ft.TextThemeStyle.TITLE_LARGE,
+                no_wrap=True,
+                overflow=ft.TextOverflow.ELLIPSIS,
+            )
+            return ft.Container(
+                ft.Column([name, guide], spacing=0, tight=True),
+                bgcolor=ft.Colors.with_opacity(0.75, ft.Colors.SURFACE_DIM),
+                border_radius=metrics().radius,
+                padding=ft.Padding.symmetric(
+                    horizontal=metrics().gap, vertical=metrics().gap_small
+                ),
+                margin=ft.Margin.only(left=metrics().gap_small),
+                max_width=TITLE_WIDTH,  # the player's bar ignores expand
+            )
+
+        # One line for each set of controls: in the window, and in full screen.
+        self.guides = [
+            ft.Text(
+                color=ft.Colors.ON_SURFACE_VARIANT,
+                theme_style=ft.TextThemeStyle.BODY_SMALL,
+                visible=False,
+                no_wrap=True,
+            )
+            for _ in range(2)
+        ]
+        back_button = ft.IconButton(
+            ft.Icons.ARROW_BACK,
+            tooltip="Back",
+            on_click=back,
+            icon_color=ft.Colors.ON_SURFACE,  # these bars sit outside the page's icon theme
+            bgcolor=ft.Colors.with_opacity(0.75, ft.Colors.SURFACE_DIM),
         )
         self.video = fv.Video(
             playlist=[fv.VideoMedia(url)],
             autoplay=True,
             expand=True,
             title="Open IPTV Player",
+            controls={
+                fv.VideoControlsMode.NORMAL: _controls(
+                    [back_button, heading(self.guides[0])], live
+                ),
+                # Full screen is left with its own button or Esc, and only then Back.
+                fv.VideoControlsMode.FULLSCREEN: _controls([heading(self.guides[1])], live),
+            },
             on_error=self._on_error,
             on_load=self._on_load,
             on_position_change=self._on_position,
         )
-
-        async def back(_: ft.Event[ft.IconButton]) -> None:
-            await on_back()
-
-        async def fullscreen(_: ft.Event[ft.IconButton]) -> None:
-            self.video.fullscreen = not self.video.fullscreen
-            self.video.update()
-
-        header = ft.Row(
-            [
-                ft.IconButton(ft.Icons.ARROW_BACK, tooltip="Back", on_click=back),
-                ft.Column(
-                    [ft.Text(title, theme_style=ft.TextThemeStyle.TITLE_LARGE), self.guide],
-                    spacing=0,
-                    expand=True,
-                ),
-                ft.IconButton(ft.Icons.FULLSCREEN, tooltip="Fullscreen", on_click=fullscreen),
-            ]
+        self.error = ft.Text(text_align=ft.TextAlign.CENTER)
+        self.error_card = ft.Container(
+            ft.Column(
+                [
+                    ft.Icon(ft.Icons.ERROR_OUTLINE, size=40, color=ft.Colors.ERROR),
+                    self.error,
+                    ft.FilledButton("Back", on_click=back),
+                ],
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                spacing=metrics().gap,
+                tight=True,
+            ),
+            visible=False,
+            width=440,
+            padding=metrics().gap_large,
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
+            border_radius=metrics().radius,
         )
         super().__init__(
-            content=ft.Column(
-                [
-                    header,
-                    ft.Stack(
-                        [self.video, ft.Container(self.error, padding=metrics().gap_large)],
-                        expand=True,
-                    ),
-                ],
-                expand=True,
+            content=ft.Stack(
+                [self.video, self.error_card], alignment=ft.Alignment.CENTER, expand=True
             ),
-            padding=metrics().gap_small,
+            bgcolor=ft.Colors.SHADOW,
             expand=True,
         )
 
     def show_guide(self, line: str) -> None:
         """Now and next under the title; an empty line hides it."""
-        self.guide.value = line
-        self.guide.visible = bool(line)
-        with contextlib.suppress(RuntimeError):  # not on screen
-            self.guide.update()
+        for guide in self.guides:
+            guide.value = line
+            guide.visible = bool(line)
+            with contextlib.suppress(RuntimeError):  # not on screen
+                guide.update()
 
     async def release(self) -> None:
         """Stop playback and drop the native player so the server connection closes."""
@@ -92,8 +169,8 @@ class PlayerView(ft.Container):
 
     def _on_error(self, e: ft.Event[fv.Video]) -> None:
         self.error.value = friendly_error(str(e.data) if e.data is not None else None)
-        self.error.visible = True
-        self.error.update()
+        self.error_card.visible = True
+        self.error_card.update()
 
     def _on_load(self, _: ft.Event[fv.Video]) -> None:
         log.info("Player ready after %.2fs", time.monotonic() - self._started)
