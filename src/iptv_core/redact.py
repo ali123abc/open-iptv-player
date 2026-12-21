@@ -10,12 +10,20 @@ from __future__ import annotations
 import logging
 import re
 
-_QUERY = re.compile(r"(?i)\b(username|password)=([^&\s#]+)")
+_QUERY = re.compile(
+    r"(?i)\b(username|password|pass|token|access_token|api_?key|key|auth|secret)=([^&\s#]+)"
+)
+_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s:]+:[^/@\s]+@")
 _PATH = re.compile(r"/(live|movie|series|timeshift)/([^/\s]+)/([^/\s]+)/")
 
 
 def redact(text: str) -> str:
-    """Return ``text`` with Xtream usernames and passwords replaced by ``***``."""
+    """Return ``text`` with usernames, passwords and keys in URLs replaced by ``***``.
+
+    Covers Xtream query strings and stream paths, plus ``user:pass@`` and common key
+    parameters, since a guide source can be any URL the user pastes.
+    """
+    text = _USERINFO.sub(lambda m: f"{m.group(1)}***:***@", text)
     text = _QUERY.sub(lambda m: f"{m.group(1)}=***", text)
     return _PATH.sub(lambda m: f"/{m.group(1)}/***/***/", text)
 

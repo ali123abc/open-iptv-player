@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Literal
@@ -11,6 +12,7 @@ import flet as ft
 
 from iptv_app.detail import MovieDetail, SeriesDetail
 from iptv_app.global_search import GlobalSearch
+from iptv_app.guide_service import Guide
 from iptv_app.live_browser import LiveBrowser
 from iptv_app.playback import OneStream
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
@@ -23,12 +25,14 @@ from iptv_app.vod_browser import VodBrowser, VodKind
 from iptv_core import Credentials, XtreamClient, favourites
 from iptv_core.cache import Catalogue, default_path
 from iptv_core.filters import CatalogueFilter
+from iptv_core.guide import GuideStore
 from iptv_core.models import LiveChannel, Movie, Series
 from iptv_core.recents import Recents
 from iptv_core.secrets import (
     SecretStoreError,
     clear_credentials,
     load_credentials,
+    load_guide_url,
     save_credentials,
 )
 from iptv_core.settings import Settings, load_settings, save_settings
@@ -44,6 +48,8 @@ class App:
         self.catalogue: Catalogue | None = None
         self.favourites: favourites.Favourites | None = None
         self.recents: Recents | None = None
+        self.guide: Guide | None = None
+        self._guide_task: asyncio.Task[None] | None = None
         self.live_view: LiveView | None = None
         self.sections: list[ft.Control] = []
         self.section = ft.Container(expand=True)
@@ -102,7 +108,18 @@ class App:
         )
         self.home = ft.Row([rail, ft.VerticalDivider(width=1), self.section], expand=True)
         self.show(self.home)
+        self._guide_task = asyncio.create_task(self._start_guide())
         await view.start()
+
+    async def _start_guide(self) -> None:
+        """Runs as a background task (rule 6): the guide never holds up the app."""
+        try:
+            store = await asyncio.to_thread(GuideStore)
+        except Exception as exc:
+            log.warning("Guide unavailable: %s", type(exc).__name__)
+            return
+        self.guide = Guide(store, await asyncio.to_thread(load_guide_url))
+        await self.guide.refresh_if_stale()
 
     def _vod_view(self, kind: VodKind) -> VodView:
         assert self.catalogue is not None and self.client is not None
@@ -209,6 +226,13 @@ class App:
             self.favourites.close()
         if self.recents:
             self.recents.close()
+        if self._guide_task:
+            self._guide_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._guide_task
+        if self.guide:
+            self.guide.store.close()
+        self.guide = self._guide_task = None
         self.client = self.catalogue = self.favourites = self.recents = None
 
     async def signed_in(self, creds: Credentials) -> None:

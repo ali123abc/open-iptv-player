@@ -15,7 +15,9 @@ from iptv_core.secrets import (
     SecretStoreError,
     clear_credentials,
     load_credentials,
+    load_guide_url,
     save_credentials,
+    save_guide_url,
 )
 from iptv_core.settings import Settings, load_settings, save_settings
 
@@ -94,3 +96,17 @@ def test_bad_settings_fall_back_to_defaults(tmp_path: Path) -> None:
     assert load_settings(path) == Settings()
     path.write_text('{"live_format": "flv", "extra": 1}', encoding="utf-8")
     assert load_settings(path) == Settings()
+
+
+def test_guide_url_round_trip_and_failures(ring: MemoryKeyring) -> None:
+    url = "https://xtream.example.invalid/xmltv.php?username=demo_user&password=demo_pass"
+    assert load_guide_url() is None
+    save_guide_url(f"  {url} ")
+    assert load_guide_url() == url
+    save_guide_url("")
+    assert load_guide_url() is None
+    save_guide_url("")  # clearing twice is fine
+    ring.broken = True
+    assert load_guide_url() is None
+    with pytest.raises(SecretStoreError):
+        save_guide_url(url)
