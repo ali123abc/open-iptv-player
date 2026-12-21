@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -9,7 +10,7 @@ import httpx
 import pytest
 import respx
 
-from iptv_app.guide_service import Guide, NowNext
+from iptv_app.guide_service import Guide, NowNext, guide_line, show_now_next
 from iptv_core.epg import Programme
 from iptv_core.guide import GUIDE_TTL, GuideStore
 
@@ -105,3 +106,48 @@ async def test_unexpected_errors_log_only_their_type(
         assert "demo_pass" not in caplog.text
     finally:
         broken.close()
+
+
+def test_guide_line_for_the_player() -> None:
+    now = Programme("demo-news", T18, T18 + 3600, "Evening Demo Bulletin")
+    nxt = Programme("demo-news", T18 + 3600, T18 + 5400, "Demo Weather")
+    at = time.strftime("%H:%M", time.localtime(T18 + 3600))
+    assert (
+        guide_line(NowNext(now, nxt)) == f"Now: Evening Demo Bulletin  ·  Next {at}: Demo Weather"
+    )
+    assert guide_line(NowNext(None, nxt)) == f"Next {at}: Demo Weather"
+    assert guide_line(NowNext(now, None)) == "Now: Evening Demo Bulletin"
+    assert guide_line(None) == ""
+    assert guide_line(NowNext(None, None)) == ""
+
+
+def test_player_shows_and_hides_the_guide_line() -> None:
+    from iptv_app.views.player import PlayerView
+
+    async def back() -> None:
+        return None
+
+    player = PlayerView("Demo News", "http://xtream.example.invalid/live/x.ts", back)
+    assert not player.guide.visible
+    player.show_guide("Now: Demo")  # off-screen: must not raise
+    assert player.guide.visible and player.guide.value == "Now: Demo"
+    player.show_guide("")
+    assert not player.guide.visible
+
+
+async def test_line_goes_only_to_the_player_still_showing(store: GuideStore) -> None:
+    with respx.mock:
+        respx.get(URL).respond(content=GUIDE)
+        await store.refresh(URL)
+    guide = Guide(store, URL)
+    shown: list[str] = []
+    await show_now_next(guide, "UK | Demo News HD", lambda: True, shown.append)
+    assert shown == [
+        "Now: Evening Demo Bulletin  ·  Next "
+        + time.strftime("%H:%M", time.localtime(T18 + 3600))
+        + ": Demo Weather"
+    ]
+    await show_now_next(guide, "UK | Demo News HD", lambda: False, shown.append)
+    assert len(shown) == 1  # the user moved on: the old channel's line is dropped
+    await show_now_next(Guide(store, None), "UK | Demo News HD", lambda: True, shown.append)
+    assert shown[-1] == ""  # no guide: the line stays hidden

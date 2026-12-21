@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -22,6 +23,7 @@ class PlayerView(ft.Container):
         self._started = time.monotonic()
         self._first_frame_logged = False
         self.error = ft.Text(color=ft.Colors.RED_300, visible=False, text_align=ft.TextAlign.CENTER)
+        self.guide = ft.Text(color=ft.Colors.GREY_400, size=13, visible=False, no_wrap=True)
         self.video = fv.Video(
             playlist=[fv.VideoMedia(url)],
             autoplay=True,
@@ -42,7 +44,11 @@ class PlayerView(ft.Container):
         header = ft.Row(
             [
                 ft.IconButton(ft.Icons.ARROW_BACK, tooltip="Back", on_click=back),
-                ft.Text(title, size=20, weight=ft.FontWeight.BOLD, expand=True),
+                ft.Column(
+                    [ft.Text(title, size=20, weight=ft.FontWeight.BOLD), self.guide],
+                    spacing=0,
+                    expand=True,
+                ),
                 ft.IconButton(ft.Icons.FULLSCREEN, tooltip="Fullscreen", on_click=fullscreen),
             ]
         )
@@ -54,6 +60,13 @@ class PlayerView(ft.Container):
             padding=8,
             expand=True,
         )
+
+    def show_guide(self, line: str) -> None:
+        """Now and next under the title; an empty line hides it."""
+        self.guide.value = line
+        self.guide.visible = bool(line)
+        with contextlib.suppress(RuntimeError):  # not on screen
+            self.guide.update()
 
     async def release(self) -> None:
         """Stop playback and drop the native player so the server connection closes."""

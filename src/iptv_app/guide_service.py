@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Iterable
+import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from iptv_core.epg import GuideError, Programme
@@ -27,6 +28,19 @@ class NowNext:
         if self.now is None or self.now.stop <= self.now.start:
             return 0.0
         return min(1.0, max(0.0, (at - self.now.start) / (self.now.stop - self.now.start)))
+
+
+def guide_line(info: NowNext | None) -> str:
+    """One line for the player: ``Now: News · Next 19:00 Weather``; empty without data."""
+    if info is None:
+        return ""
+    parts = []
+    if info.now is not None:
+        parts.append(f"Now: {info.now.title}")
+    if info.next is not None:
+        start = time.strftime("%H:%M", time.localtime(info.next.start))
+        parts.append(f"Next {start}: {info.next.title}")
+    return "  ·  ".join(parts)
 
 
 class Guide:
@@ -73,3 +87,12 @@ class Guide:
         except Exception as exc:  # rule 6
             log.warning("Guide lookup failed: %s", type(exc).__name__)
             return {}
+
+
+async def show_now_next(
+    guide: Guide, name: str, still_showing: Callable[[], bool], show: Callable[[str], None]
+) -> None:
+    """Look up ``name`` and ``show`` its now/next line, unless the player has moved on."""
+    found = await guide.lookup([name])
+    if still_showing():
+        show(guide_line(found.get(name)))

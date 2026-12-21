@@ -12,7 +12,7 @@ import flet as ft
 
 from iptv_app.detail import MovieDetail, SeriesDetail
 from iptv_app.global_search import GlobalSearch
-from iptv_app.guide_service import Guide
+from iptv_app.guide_service import Guide, show_now_next
 from iptv_app.live_browser import LiveBrowser
 from iptv_app.playback import OneStream
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
@@ -51,6 +51,7 @@ class App:
         self.recents: Recents | None = None
         self.guide: Guide | None = None
         self._guide_task: asyncio.Task[None] | None = None
+        self._player_guide_task: asyncio.Task[None] | None = None
         self.live_view: LiveView | None = None
         self.sections: list[ft.Control] = []
         self.section = ft.Container(expand=True)
@@ -179,6 +180,23 @@ class App:
             await self.play(
                 channel.name, self.client.live_url(channel.stream_id, self.settings.live_format)
             )
+            self._stop_player_guide()
+            player = self.streams.current
+            if self.guide is not None and self.guide.enabled and isinstance(player, PlayerView):
+                # After playback has started, and never waited on (rule 6).
+                self._player_guide_task = asyncio.create_task(
+                    show_now_next(
+                        self.guide,
+                        channel.name,
+                        lambda: self.streams.current is player,
+                        player.show_guide,
+                    )
+                )
+
+    def _stop_player_guide(self) -> None:
+        if self._player_guide_task is not None:
+            self._player_guide_task.cancel()
+            self._player_guide_task = None
 
     async def open_title(self, item: Movie | Series) -> None:
         if self.client is None:
@@ -201,6 +219,8 @@ class App:
         await view.start()
 
     async def play(self, title: str, url: str) -> None:
+        self._stop_player_guide()  # a line still on its way belongs to the old stream
+
         async def start() -> PlayerView:
             # Runs only after the previous stream has been released.
             player = PlayerView(title, url, on_back=self.back_from_player)
@@ -216,6 +236,7 @@ class App:
 
     async def back_from_player(self) -> None:
         """Back to the movie or series page the stream came from, else the home view."""
+        self._stop_player_guide()
         await self.streams.close()
         if self.detail_view is not None:
             self.show(self.detail_view)
@@ -240,6 +261,7 @@ class App:
         return remember
 
     async def close_account(self) -> None:
+        self._stop_player_guide()
         await self.streams.close()
         for section in self.sections:
             if isinstance(section, VodView | SearchView):
