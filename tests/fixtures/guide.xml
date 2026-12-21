@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tv generator-info-name="fake">
+  <channel id="demo-news"><display-name>Demo News</display-name></channel>
+  <channel id="demo-sport"><display-name>Demo Sport</display-name><display-name>Demo Sport HD</display-name></channel>
+  <channel id="demo-movies"/>
+  <channel><display-name>No id</display-name></channel>
+  <channel id="demo-news-plus1"><display-name>Demo News +1</display-name></channel>
+  <programme start="20261221180000 +0000" stop="20261221190000 +0000" channel="demo-news">
+    <title>Evening Demo Bulletin</title><desc>Fake headlines.</desc>
+  </programme>
+  <programme start="20261221190000 +0000" stop="20261221193000 +0000" channel="demo-news">
+    <title>Demo Weather</title>
+  </programme>
+  <programme start="20261221200000 +0100" stop="20261221210000 +0100" channel="demo-sport">
+    <title>Demo Match</title><desc></desc>
+  </programme>
+  <programme start="bad" stop="20261221210000 +0000" channel="demo-sport"><title>Broken time</title></programme>
+  <programme start="20261221210000 +0000" stop="20261221220000 +0000" channel="demo-sport"><title></title></programme>
+</tv>

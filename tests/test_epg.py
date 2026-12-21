@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import gzip
+import io
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from iptv_core import epg
+from iptv_core.epg import GuideChannel, Programme, parse_xmltv
+
+GUIDE = (Path(__file__).parent / "fixtures" / "guide.xml").read_bytes()
+T18 = datetime(2026, 12, 21, 18, tzinfo=UTC).timestamp()
+
+
+def items(data: bytes) -> list[GuideChannel | Programme]:
+    return list(parse_xmltv(io.BufferedReader(io.BytesIO(data))))
+
+
+def test_parses_channels_and_programmes() -> None:
+    parsed = items(GUIDE)
+    channels = [p for p in parsed if isinstance(p, GuideChannel)]
+    progs = [p for p in parsed if isinstance(p, Programme)]
+    assert channels[1] == GuideChannel("demo-sport", ("Demo Sport", "Demo Sport HD"))
+    assert [p.title for p in progs] == ["Evening Demo Bulletin", "Demo Weather", "Demo Match"]
+    assert progs[0].start == T18 and progs[0].stop == T18 + 3600
+    assert progs[0].description == "Fake headlines." and progs[2].description is None
+    assert progs[2].start == T18 + 3600  # 20:00 +0100 is 19:00 UTC
+
+
+def test_gzip_is_detected_on_any_stream() -> None:
+    assert items(gzip.compress(GUIDE)) == items(GUIDE)
+    assert list(parse_xmltv(io.BytesIO(gzip.compress(GUIDE)))) == items(GUIDE)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"<tv><programme",  # truncated
+        b'<!DOCTYPE tv [<!ENTITY a "x">]><tv>&a;</tv>',  # entities are refused
+        b"\x1f\x8bnot really gzip",
+        gzip.compress(GUIDE)[:12] + b"\xff" * 40,  # damaged deflate body
+        b"",
+    ],
+)
+def test_bad_files_raise_guide_error(data: bytes) -> None:
+    with pytest.raises(epg.GuideError):
+        items(data)
+
+
+def test_parse_time_without_offset_is_utc() -> None:
+    assert epg.parse_time("20261221180000") == T18
+    assert epg.parse_time("20261221180000 +0000") == T18
+
+
+@pytest.mark.parametrize(
+    ("name", "key"),
+    [
+        ("UK | Demo News HD", "demo news"),
+        ("[UK] DEMO NEWS FHD", "demo news"),
+        ("UK: Demo-News 4K", "demo news"),
+        ("Démo News", "demo news"),
+        ("Demo News +1", "demo news +1"),
+        ("Demo Sport (Backup)", "demo sport"),
+        ("|UK| Demo News", "demo news"),
+        ("VIP UK | Demo News", "demo news"),
+        ("Demo News+1", "demo news +1"),
+        ("Demo-News Live", "demo news live"),
+    ],
+)
+def test_normalise_name(name: str, key: str) -> None:
+    assert epg.normalise_name(name) == key
+
+
+def test_matcher_uses_names_ids_and_overrides() -> None:
+    channels = [p for p in items(GUIDE) if isinstance(p, GuideChannel)]
+    m = epg.ChannelMatcher(channels, overrides={"UK | Odd Name": "demo-sport"})
+    assert m.match("UK | Demo News HD") == "demo-news"
+    assert m.match("UK | Demo News +1") == "demo-news-plus1"
+    assert m.match("DEMO SPORT 4K") == "demo-sport"
+    assert m.match("uk | odd name") == "demo-sport"
+    assert m.match("Demo Movies") == "demo-movies"  # matched by id alone
+    assert m.match("Unknown Channel") is None
+    assert len(channels) == 4  # the channel without an id is skipped
