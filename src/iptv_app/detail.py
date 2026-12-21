@@ -23,7 +23,7 @@ def format_duration(secs: int | None) -> str | None:
     """``6120`` → ``"1 h 42 min"``; under an hour → ``"45 min"``; unknown → ``None``."""
     if not secs or secs <= 0:
         return None
-    hours, minutes = divmod(round(secs / 60), 60)
+    hours, minutes = divmod(max(round(secs / 60), 1), 60)
     return f"{hours} h {minutes} min" if hours else f"{minutes} min"
 
 
@@ -76,7 +76,11 @@ class MovieDetail:
         )
 
     def url(self) -> str:
-        return self.client.movie_url(self.movie)
+        """Prefer the detail's container when the catalogue row only had the default."""
+        movie = self.movie
+        if self.info and self.info.container_extension != "mp4":
+            movie = movie.model_copy(update={"container_extension": self.info.container_extension})
+        return self.client.movie_url(movie)
 
 
 @dataclass
@@ -93,6 +97,7 @@ class SeriesDetail:
             self.info = await self.client.series_info(self.series.series_id)
             self.error = None
         except XtreamError as exc:
+            self.info, self.seasons, self.season = None, [], None
             self.error = _error_message("Series", exc)
             return
         self.seasons = self.info.season_numbers

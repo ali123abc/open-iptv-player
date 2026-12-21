@@ -9,7 +9,7 @@ import respx
 from conftest import load
 from iptv_app.detail import UNAVAILABLE, MovieDetail, SeriesDetail, format_duration
 from iptv_core import XtreamClient
-from iptv_core.models import Movie, Series
+from iptv_core.models import Movie, Series, SeriesInfo
 
 MOVIE = Movie(stream_id=501, name="Demo Film (2024)", rating=6.0, container_extension="mkv")
 SERIES = Series(series_id=701, name="Demo Drama Series", plot="Catalogue plot.", rating=7.0)
@@ -17,7 +17,14 @@ SERIES = Series(series_id=701, name="Demo Drama Series", plot="Catalogue plot.",
 
 @pytest.mark.parametrize(
     ("secs", "text"),
-    [(6120, "1 h 42 min"), (2700, "45 min"), (3600, "1 h 0 min"), (0, None), (None, None)],
+    [
+        (6120, "1 h 42 min"),
+        (2700, "45 min"),
+        (3600, "1 h 0 min"),
+        (20, "1 min"),
+        (0, None),
+        (None, None),
+    ],
 )
 def test_format_duration(secs: int | None, text: str | None) -> None:
     assert format_duration(secs) == text
@@ -82,3 +89,33 @@ async def test_series_without_episodes(client: XtreamClient, api: respx.MockRout
     assert d.seasons == [] and d.season is None and d.episodes == []
     assert d.error == "No episodes are available for this series."
     assert d.plot == "Catalogue plot." and d.facts == ["★ 7"]
+
+
+async def test_movie_rejected_and_fallbacks(client: XtreamClient, api: respx.MockRouter) -> None:
+    api.get("/player_api.php").respond(status_code=401)
+    row = MOVIE.model_copy(update={"stream_icon": "http://img.example.invalid/row.jpg"})
+    d = MovieDetail(client, row)
+    await d.load()
+    assert d.error is not None and "expired" in d.error
+    assert d.poster == "http://img.example.invalid/row.jpg"
+    assert d.url().endswith("/501.mkv")
+
+
+async def test_missing_fields_hide_cleanly(client: XtreamClient, api: respx.MockRouter) -> None:
+    info = {"info": {"releasedate": "TBA", "genre": "", "movie_image": "",
+                     "backdrop_path": ["http://img.example.invalid/b.jpg"]},
+            "movie_data": {"container_extension": "avi"}}  # fmt: skip
+    api.get("/player_api.php").respond(json=info)
+    d = MovieDetail(client, Movie(stream_id=1, name="Bare"))
+    await d.load()
+    assert d.facts == [] and d.poster == "http://img.example.invalid/b.jpg"
+    assert d.url().endswith("/1.avi")  # row had only the default
+
+
+def test_labels_fall_back(client: XtreamClient) -> None:
+    d = SeriesDetail(client, SERIES)
+    d.info = SeriesInfo.model_validate(
+        {"seasons": [{"season_number": 1, "name": "Book One"}], "episodes": {"1": [{"id": 5}]}}
+    )
+    assert d.season_label(1) == "Book One"
+    assert d.episode_label(d.info.episodes_in(1)[0]) == "Episode 5"
