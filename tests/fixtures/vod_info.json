@@ -1,0 +1,23 @@
+{
+  "info": {
+    "movie_image": "http://img.example.invalid/posters/501.jpg",
+    "backdrop_path": ["http://img.example.invalid/backdrops/501.jpg"],
+    "plot": "A demo film about nothing in particular.",
+    "cast": "Demo Actor, Another Actor",
+    "director": "Demo Director",
+    "genre": "Drama",
+    "releasedate": "2024-03-01",
+    "duration_secs": "6120",
+    "duration": "01:42:00",
+    "rating": "7.4",
+    "tmdb_id": 0,
+    "unknown_field": true
+  },
+  "movie_data": {
+    "stream_id": "501",
+    "name": "Demo Film (2024)",
+    "added": "1700000000",
+    "category_id": "10",
+    "container_extension": "mkv"
+  }
+}
