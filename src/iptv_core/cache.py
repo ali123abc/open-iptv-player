@@ -12,6 +12,7 @@ shared and guarded by a lock.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import sqlite3
 import threading
@@ -25,6 +26,7 @@ from typing import Any, Literal
 from platformdirs import user_data_path
 
 from iptv_core.client import XtreamClient
+from iptv_core.credentials import Credentials
 from iptv_core.models import Category, LiveChannel, Movie, Series, XtreamModel
 
 Kind = Literal["live", "movie", "series"]
@@ -55,10 +57,18 @@ _SPECS: dict[Kind, _Spec] = {
 }
 
 
-def default_path() -> Path:
-    """Catalogue file in the per-user data folder (created if missing)."""
+def default_path(account: Credentials | None = None) -> Path:
+    """Catalogue file in the per-user data folder (created if missing).
+
+    With ``account``, each server and username gets its own file, so signing in to a
+    different line never shows the previous line's channels. The name is a hash: no URL
+    or username appears on disk.
+    """
     folder = user_data_path(APP_NAME, appauthor=False, ensure_exists=True)
-    return folder / "catalogue.sqlite3"
+    if account is None:
+        return folder / "catalogue.sqlite3"
+    key = f"{account.server_url}|{account.username}".encode()
+    return folder / f"catalogue-{hashlib.sha256(key).hexdigest()[:16]}.sqlite3"
 
 
 def _schema() -> str:

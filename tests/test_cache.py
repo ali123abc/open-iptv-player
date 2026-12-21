@@ -9,8 +9,8 @@ import pytest
 import respx
 
 from conftest import load
-from iptv_core import XtreamClient, XtreamError
-from iptv_core.cache import CATALOGUE_TTL, Catalogue
+from iptv_core import Credentials, XtreamClient, XtreamError
+from iptv_core.cache import CATALOGUE_TTL, Catalogue, default_path
 from iptv_core.models import Category, LiveChannel, Movie, Series
 
 
@@ -148,3 +148,11 @@ async def test_search_50k_movies_is_fast(cat: Catalogue) -> None:
     elapsed = time.perf_counter() - start
     assert len(hits) == 50
     assert elapsed < 0.2, f"search took {elapsed * 1000:.0f} ms"
+
+
+def test_default_path_per_account(monkeypatch, tmp_path: Path, creds: Credentials) -> None:
+    monkeypatch.setattr("iptv_core.cache.user_data_path", lambda *a, **k: tmp_path)
+    other = Credentials(creds.server_url, "someone_else", "demo_pass")
+    assert default_path(creds) != default_path(other)
+    assert "demo_user" not in default_path(creds).name
+    assert default_path().name == "catalogue.sqlite3"
