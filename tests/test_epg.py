@@ -91,3 +91,4 @@ def test_whole_name_wins_over_stripped_prefix() -> None:
     )
     assert m.match("CNN: Live") == "cnn-live"
     assert m.match("UK: Live") == "live"
+    assert epg.normalise_name("UK | Demo News HD", strip_prefix=False) == "uk demo news"
