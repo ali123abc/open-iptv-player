@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from typing import Literal
 
@@ -39,6 +40,8 @@ from iptv_core.secrets import (
     save_guide_url,
 )
 from iptv_core.settings import Settings, load_settings, save_settings
+from iptv_core.updates import check as check_updates
+from iptv_core.version import __version__
 
 log = logging.getLogger(__name__)
 
@@ -54,6 +57,7 @@ class App:
         self.guide: Guide | None = None
         self._guide_task: asyncio.Task[None] | None = None
         self._player_guide_task: asyncio.Task[None] | None = None
+        self._update_task: asyncio.Task[None] | None = None
         self.live_view: LiveView | None = None
         self.sections: list[ft.Control] = []
         self.section = ft.Container(expand=True)
@@ -104,7 +108,32 @@ class App:
         self.home = ft.Row([rail, self.section], spacing=0, expand=True)
         self.show(self.home)
         self._guide_task = asyncio.create_task(self._start_guide())
+        self._update_task = asyncio.create_task(self._check_for_update())
         await view.start()
+
+    async def _check_for_update(self) -> None:
+        """Once a day, tell people about a newer release, once per version (ADR 0014)."""
+        try:
+            release = await check_updates(self.settings, time.time(), __version__)
+            await asyncio.to_thread(save_settings, self.settings)
+            if release is not None:
+                self._announce(release.version, release.url)
+        except Exception as exc:  # never in the way of anything else
+            log.info("Update check skipped: %s", type(exc).__name__)
+
+    def _announce(self, version: str, url: str) -> None:
+        async def open_page(_: ft.Event[ft.SnackBar]) -> None:
+            await ft.UrlLauncher().launch_url(url)
+
+        self.page.show_dialog(
+            ft.SnackBar(
+                ft.Text(f"Version {version} is out."),
+                action="See what's new",
+                on_action=open_page,
+                show_close_icon=True,
+                duration=ft.Duration(seconds=15),
+            )
+        )
 
     async def _start_guide(self) -> None:
         """Runs as a background task (rule 6): the guide never holds up the app."""
@@ -254,6 +283,9 @@ class App:
 
     async def close_account(self) -> None:
         self._stop_player_guide()
+        if self._update_task is not None:
+            self._update_task.cancel()
+            self._update_task = None
         await self.streams.close()
         for section in self.sections:
             if isinstance(section, VodView | SearchView):

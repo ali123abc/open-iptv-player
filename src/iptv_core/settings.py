@@ -26,6 +26,11 @@ class Settings(BaseModel):
     always_exclude: list[str] = Field(default_factory=list)
     last_category: dict[Literal["live", "movie", "series"], str] = Field(default_factory=dict)
     """Category last opened per kind, to reopen where the user left off."""
+    check_updates: bool = True
+    """Look for a newer release on GitHub once a day (ADR 0014)."""
+    update_checked_at: float = 0.0
+    notified_version: str = ""
+    """Newest release already announced, so each one is shown once."""
     theme: str = "late_show"
     """Key of the chosen theme (ADR 0013). The app falls back if it doesn't know it."""
 

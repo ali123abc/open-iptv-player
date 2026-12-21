@@ -11,6 +11,10 @@
           "type": "toml",
           "path": "uv.lock",
           "jsonpath": "$.package[?(@.name.value=='open-iptv-player')].version"
+        },
+        {
+          "type": "generic",
+          "path": "src/iptv_core/version.py"
         }
       ]
     }
