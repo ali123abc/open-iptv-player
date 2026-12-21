@@ -119,4 +119,9 @@ jobs:
             echo "::notice::AUTOMERGE_TOKEN secret is not set, so auto-merge is off. See ADR 0011."
             exit 0
           fi
-          gh pr merge --auto --squash "$PR"
+          # A failure here (token expired or missing a permission) is a warning, not a
+          # red check: the PR itself is fine and Ali can still merge it by hand.
+          if ! gh pr merge --auto --squash "$PR"; then
+            echo "::warning::Could not turn on auto-merge. Check that AUTOMERGE_TOKEN is valid and has Contents and Pull requests read and write."
+            echo "Auto-merge could not be turned on (see warning). Merge by hand." >> "$GITHUB_STEP_SUMMARY"
+          fi
