@@ -1,0 +1,75 @@
+"""Guide (EPG) for the app: background refresh and now/next lookups that never fail.
+
+Rule 6: guide data must never block browsing or playback. Every failure here is
+logged (the message is already redacted by ``GuideStore``) and the UI shows no guide.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from iptv_core.epg import GuideError, Programme
+from iptv_core.guide import GuideStore
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class NowNext:
+    now: Programme | None
+    next: Programme | None
+
+    def progress(self, at: float) -> float:
+        """How far through the current programme ``at`` is, from 0 to 1."""
+        if self.now is None or self.now.stop <= self.now.start:
+            return 0.0
+        return min(1.0, max(0.0, (at - self.now.start) / (self.now.stop - self.now.start)))
+
+
+class Guide:
+    def __init__(self, store: GuideStore, url: str | None) -> None:
+        self.store = store
+        self.url = url
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.url)
+
+    async def refresh_if_stale(self, force: bool = False) -> bool:
+        """Download the guide when it is old. Returns whether new data was stored."""
+        if not self.url:
+            return False
+        try:
+            if not force and not await asyncio.to_thread(self.store.is_stale):
+                return False
+            await self.store.refresh(self.url)
+        except GuideError as exc:
+            log.warning("Guide update failed: %s", exc)
+            return False
+        except Exception as exc:  # rule 6: nothing from the guide may escape
+            log.warning("Guide update failed: %s", type(exc).__name__)
+            return False
+        return True
+
+    async def lookup(self, names: Iterable[str]) -> dict[str, NowNext]:
+        """Now and next for each channel name; names without a guide entry are left out."""
+        if not self.url:
+            return {}
+        wanted = list(dict.fromkeys(names))
+
+        def run() -> dict[str, NowNext]:
+            found: dict[str, NowNext] = {}
+            for name in wanted:
+                now, nxt = self.store.now_next(name)
+                if now or nxt:
+                    found[name] = NowNext(now, nxt)
+            return found
+
+        try:
+            return await asyncio.to_thread(run)
+        except Exception as exc:  # rule 6
+            log.warning("Guide lookup failed: %s", type(exc).__name__)
+            return {}

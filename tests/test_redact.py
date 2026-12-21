@@ -24,3 +24,14 @@ def test_logging_filter() -> None:
 
 def test_credentials_repr_hides_password() -> None:
     assert "s3cret" not in repr(Credentials("http://h", "alice", "s3cret"))
+
+
+def test_redacts_userinfo_and_key_parameters() -> None:
+    text = (
+        "https://demo_user:demo_pass@guide.example.invalid/epg.xml?token=abc123&apikey=k9"
+        " and https://guide.example.invalid/x?key=zz&id=7"
+    )
+    out = redact(text)
+    for secret in ("demo_user", "demo_pass", "abc123", "k9", "zz"):
+        assert secret not in out
+    assert "id=7" in out and "guide.example.invalid/epg.xml" in out

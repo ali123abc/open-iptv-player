@@ -62,3 +62,31 @@ def clear_credentials() -> None:
         pass  # nothing saved
     except KeyringError as exc:
         raise SecretStoreError("Could not remove the account from the system keychain") from exc
+
+
+GUIDE_ENTRY = "guide-url"
+
+
+def save_guide_url(url: str) -> None:
+    """Keep the guide source in the keychain: its URL often carries the password.
+
+    An empty ``url`` removes it, which turns the guide off.
+    """
+    try:
+        if url.strip():
+            keyring.set_password(SERVICE, GUIDE_ENTRY, url.strip())
+        else:
+            keyring.delete_password(SERVICE, GUIDE_ENTRY)
+    except PasswordDeleteError:
+        pass  # nothing saved
+    except KeyringError as exc:
+        raise SecretStoreError("Could not save the guide source in the system keychain") from exc
+
+
+def load_guide_url() -> str | None:
+    """The saved guide source, or None when unset or the keychain can't be read."""
+    try:
+        return keyring.get_password(SERVICE, GUIDE_ENTRY) or None
+    except KeyringError as exc:
+        log.warning("Could not read the system keychain: %s", type(exc).__name__)
+        return None
