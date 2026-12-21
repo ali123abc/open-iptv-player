@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from iptv_core.models import Episode, Movie, MovieInfo, Season, SeriesInfo
+from iptv_core.models import AccountInfo, Episode, Movie, MovieInfo, Season, SeriesInfo
 
 
 @pytest.mark.parametrize(
@@ -56,3 +56,12 @@ def test_required_ids_stay_strict() -> None:
         Movie.model_validate({"stream_id": "N/A", "name": "x"})
     with pytest.raises(ValidationError):
         Season.model_validate({"season_number": "abc"})
+
+
+def test_junk_account_numbers_become_unknown() -> None:
+    info = AccountInfo.model_validate(
+        {"user_info": {"auth": 1, "exp_date": "N/A", "max_connections": "abc", "active_cons": "0"}}
+    )
+    assert info.is_authenticated
+    assert (info.user_info.exp_date, info.user_info.max_connections) == (None, None)
+    assert info.user_info.active_cons == 0
