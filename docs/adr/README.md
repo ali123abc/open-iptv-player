@@ -1,0 +1,16 @@
+# Architecture decision records
+
+Each file records one decision: context, decision, consequences. To change a decision, add a new ADR that supersedes the old one (use the `new-adr` skill).
+
+| ADR | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-python-312-for-all-code.md) | Python 3.12 for all code | Accepted |
+| [0002](0002-flet-with-flet-video-for-the-ui-and-playback.md) | Flet with flet-video for the UI and playback | Accepted |
+| [0003](0003-two-layers-iptv_core-and-iptv_app.md) | Two layers: iptv_core and iptv_app | Accepted |
+| [0004](0004-httpx-plus-pydantic-v2-with-lenient-models.md) | httpx plus pydantic v2 with lenient models | Accepted |
+| [0005](0005-sqlite-cache-with-fts5-search-settings-as-json-in.md) | SQLite cache with FTS5 search, settings as JSON, in platformdirs folders | Accepted |
+| [0006](0006-credentials-in-the-os-keychain-via-keyring.md) | Credentials in the OS keychain via keyring | Accepted |
+| [0007](0007-tooling-uv-ruff-mypy-strict-on-core-pytest-with-re.md) | Tooling: uv, ruff, mypy (strict on core), pytest with respx, pre-commit | Accepted |
+| [0008](0008-build-installers-with-flet-build-on-github-actions.md) | Build installers with flet build on GitHub Actions runners per OS | Accepted |
+| [0009](0009-mit-licence.md) | MIT licence | Accepted |
+| [0010](0010-live-streams-as-ts-on-desktop-m3u8-on-ios.md) | Live streams as .ts on desktop, .m3u8 on iOS | Accepted |

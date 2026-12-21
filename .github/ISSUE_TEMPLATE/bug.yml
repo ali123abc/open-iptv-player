@@ -1,0 +1,24 @@
+name: Bug report
+description: Something does not work. Never paste server URLs, usernames or passwords.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: input
+    id: version
+    attributes:
+      label: App version and OS
+      placeholder: "0.2.0 on macOS 15.2"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (credentials are masked automatically, but check before pasting)
+      render: text

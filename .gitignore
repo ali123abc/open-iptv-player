@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# Secrets and local config: NEVER commit credentials
+.env
+.env.*
+!.env.example
+*.local.json
+.data/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

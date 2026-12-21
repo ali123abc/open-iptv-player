@@ -1,0 +1,50 @@
+# Builds desktop apps. Runs from a release (via release-please.yml) or by hand.
+name: Build apps
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag_name:
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: macos
+          - os: windows-latest
+            target: windows
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - name: flet build
+        run: uv run flet build ${{ matrix.target }} --yes
+      - name: Package
+        shell: bash
+        run: |
+          cd build/${{ matrix.target }}
+          7z a "$GITHUB_WORKSPACE/open-iptv-player-${{ matrix.target }}.zip" . > /dev/null
+      - uses: actions/upload-artifact@v7
+        with:
+          name: open-iptv-player-${{ matrix.target }}
+          path: open-iptv-player-${{ matrix.target }}.zip
+      - name: Attach to release
+        if: inputs.tag_name != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh release upload "${{ inputs.tag_name }}" "open-iptv-player-${{ matrix.target }}.zip" --clobber
