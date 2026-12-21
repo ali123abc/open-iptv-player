@@ -5,9 +5,10 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 
-from iptv_core import XtreamClient, XtreamError
+from iptv_core import AuthError, XtreamClient, XtreamError
 from iptv_core.cache import Catalogue
 from iptv_core.models import Category, LiveChannel
+from iptv_core.redact import redact
 
 log = logging.getLogger(__name__)
 
@@ -36,8 +37,14 @@ class LiveBrowser:
             return None
         try:
             await self.catalogue.sync(self.client, kinds=["live"])
-        except XtreamError:
-            log.warning("Live channel sync failed", exc_info=True)
+        except AuthError:
+            return (
+                "The server no longer accepts this account (it may have expired). "
+                "Showing the saved list; sign out and in again to check."
+            )
+        except XtreamError as exc:
+            # No traceback: the chained httpx error can hold the URL with credentials.
+            log.warning("Live channel sync failed: %s", redact(str(exc)))
             return "Couldn't update the channel list. Showing the saved list."
         await self.load_categories()
         return None
