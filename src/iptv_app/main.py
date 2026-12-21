@@ -10,11 +10,13 @@ from typing import Literal
 import flet as ft
 
 from iptv_app.detail import MovieDetail, SeriesDetail
+from iptv_app.global_search import GlobalSearch
 from iptv_app.live_browser import LiveBrowser
 from iptv_app.playback import OneStream
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
 from iptv_app.views.live import LiveView
 from iptv_app.views.player import PlayerView
+from iptv_app.views.search import SearchView
 from iptv_app.views.sign_in import sign_in_view
 from iptv_app.views.vod import VodView
 from iptv_app.vod_browser import VodBrowser, VodKind
@@ -80,7 +82,12 @@ class App:
             start_category=self.settings.last_category.get("live"),
         )
         self.live_view = view
-        self.sections = [view, self._vod_view("movie"), self._vod_view("series")]
+        search = SearchView(
+            GlobalSearch(self.catalogue, self.client, CatalogueFilter.from_settings(self.settings)),
+            on_play=self.play_channel,
+            on_open=self.open_title,
+        )
+        self.sections = [view, self._vod_view("movie"), self._vod_view("series"), search]
         self.section.content = view
         rail = ft.NavigationRail(
             selected_index=0,
@@ -89,6 +96,7 @@ class App:
                 ft.NavigationRailDestination(icon=ft.Icons.LIVE_TV, label="Live TV"),
                 ft.NavigationRailDestination(icon=ft.Icons.MOVIE, label="Movies"),
                 ft.NavigationRailDestination(icon=ft.Icons.TV, label="Series"),
+                ft.NavigationRailDestination(icon=ft.Icons.SEARCH, label="Search"),
             ],
             on_change=self._section_changed,
         )
@@ -189,7 +197,7 @@ class App:
     async def close_account(self) -> None:
         await self.streams.close()
         for section in self.sections:
-            if isinstance(section, VodView):
+            if isinstance(section, VodView | SearchView):
                 section.close()
         self.live_view = self.home = self.detail_view = None
         self.sections = []
