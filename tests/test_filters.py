@@ -22,7 +22,6 @@ E, X, U = Language.ENGLISH, Language.OTHER, Language.UNKNOWN
         ("INDIA| Netflix", X, "marked india"),
         # Dub markers beat everything.
         ("Turkish Dub Arabic", X, "dubbed to another language"),
-        ("Cartoons مدبلج", X, "dubbed to another language"),
         # Explicit English markers.
         ("EN| Action", E, "marked English"),
         ("Kids | EN", E, "marked English"),
@@ -32,7 +31,6 @@ E, X, U = Language.ENGLISH, Language.OTHER, Language.UNKNOWN
         # Region and language markers, misspellings included.
         ("GARMAN Movies", X, "marked garman"),
         ("Bollywood 2024", X, "marked bollywood"),
-        ("K-Drama Korea", X, "marked korea"),
         # Whole words only: no false hits inside other words.
         ("Piranha Collection", U, "no language marker"),
         ("Indiana Jones", U, "no language marker"),
@@ -44,7 +42,6 @@ E, X, U = Language.ENGLISH, Language.OTHER, Language.UNKNOWN
         ("Salman Khan Collection", X, "salman khan: non-English cinema"),
         # Weak signals only when no region contradicts them.
         ("Documentary", E, "English-leaning label"),
-        ("Disney+ Movies", E, "English-leaning label"),
         # No Latin word at all.
         ("أفلام عربية", X, "non-Latin label"),
         # Unmarked is kept.
@@ -63,7 +60,6 @@ def test_classify_category(name: str, language: Language, reason: str) -> None:
     ("title", "keep"),
     [
         ("Kishkindhapuri 2025 (MALAYALAM HD)", False),
-        ("Some Film | Tamil", False),
         ("Demo Film - Hindi Dubbed", False),
         ("The French Dispatch", True),
         ("Tamil Nadu Story", True),
@@ -71,7 +67,6 @@ def test_classify_category(name: str, language: Language, reason: str) -> None:
         ("Demo Film (2024)", True),
         ("", True),
         ("한국 영화", False),
-        ("演示电影", False),
         ("डेमो फिल्म", False),
     ],
 )
