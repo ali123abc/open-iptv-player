@@ -7,6 +7,7 @@ unknown fields and coerces leniently, so parsing quirks are handled here and now
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Any
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, model_validator
@@ -21,6 +22,16 @@ def _empty_to_none(value: Any) -> Any:
 OptStr = Annotated[str | None, BeforeValidator(_empty_to_none)]
 OptInt = Annotated[int | None, BeforeValidator(_empty_to_none)]
 OptFloat = Annotated[float | None, BeforeValidator(_empty_to_none)]
+
+
+def _extension(value: Any) -> Any:
+    """Container extensions go into stream URL paths: accept short alphanumerics only."""
+    if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9]{1,8}", value.strip()):
+        return value.strip().lower()
+    return "mp4"
+
+
+Extension = Annotated[str, BeforeValidator(_extension)]
 
 
 class XtreamModel(BaseModel):
@@ -74,7 +85,7 @@ class Movie(XtreamModel):
     category_id: OptStr = None
     stream_icon: OptStr = None
     rating: OptFloat = None
-    container_extension: str = "mp4"
+    container_extension: Extension = "mp4"
     added: OptStr = None
 
 
@@ -113,12 +124,14 @@ class MovieInfo(XtreamModel):
     poster: OptStr = None
     backdrop: Annotated[str | None, BeforeValidator(_first_or_none)] = None
     rating: OptFloat = None
-    container_extension: str = "mp4"
+    container_extension: Extension = "mp4"
 
     @model_validator(mode="before")
     @classmethod
     def _flatten(cls, data: Any) -> Any:
-        if not isinstance(data, dict) or ("info" not in data and "movie_data" not in data):
+        if not isinstance(data, dict):
+            return {}  # some panels answer [] for an unknown id
+        if "info" not in data and "movie_data" not in data:
             return data
         info = _dict_or_empty(data.get("info"))
         movie = _dict_or_empty(data.get("movie_data"))
@@ -135,7 +148,6 @@ class MovieInfo(XtreamModel):
             "backdrop": info.get("backdrop_path"),
             "rating": info.get("rating"),
         }
-        ext = movie.get("container_extension")
-        if isinstance(ext, str) and ext.strip():
-            flat["container_extension"] = ext
+        if movie.get("container_extension") is not None:
+            flat["container_extension"] = movie["container_extension"]
         return flat

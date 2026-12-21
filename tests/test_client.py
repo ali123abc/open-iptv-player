@@ -102,6 +102,10 @@ async def test_vod_info_flattens_detail(client: XtreamClient, api: respx.MockRou
     assert info.backdrop == "http://img.example.invalid/backdrops/501.jpg"
     assert info.container_extension == "mkv"
     assert info.cast == "Demo Actor, Another Actor"
+    assert info.plot == "A demo film about nothing in particular."
+    assert (info.director, info.genre) == ("Demo Director", "Drama")
+    assert info.release_date == "2024-03-01"
+    assert info.poster == "http://img.example.invalid/posters/501.jpg"
 
 
 async def test_vod_info_tolerates_empty_info(client: XtreamClient, api: respx.MockRouter) -> None:
@@ -111,6 +115,49 @@ async def test_vod_info_tolerates_empty_info(client: XtreamClient, api: respx.Mo
     info = await client.vod_info(502)
     assert info.plot is None and info.duration_secs is None and info.backdrop is None
     assert info.container_extension == "mp4"
+
+
+async def test_vod_info_unknown_id_gives_empty_detail(
+    client: XtreamClient, api: respx.MockRouter
+) -> None:
+    api.get("/player_api.php", params={"action": "get_vod_info", "vod_id": "999"}).respond(json=[])
+    info = await client.vod_info(999)
+    assert info.stream_id == 999
+    assert info.name is None and info.container_extension == "mp4"
+
+
+def test_movie_info_fallback_keys_and_empty_values() -> None:
+    info = MovieInfo.model_validate(
+        {
+            "info": {
+                "name": "Fallback Name",
+                "description": "Plot via description.",
+                "actors": "Demo Actor",
+                "release_date": "2020-01-01",
+                "cover_big": "http://img.example.invalid/big.jpg",
+                "duration_secs": "",
+                "rating": None,
+                "director": "",
+            },
+            "movie_data": [],
+        }
+    )
+    assert info.name == "Fallback Name"
+    assert info.plot == "Plot via description."
+    assert info.cast == "Demo Actor"
+    assert info.release_date == "2020-01-01"
+    assert info.poster == "http://img.example.invalid/big.jpg"
+    assert info.duration_secs is None and info.rating is None and info.director is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"), [("MKV", "mkv"), (None, "mp4"), ("", "mp4"), ("mp4?x=1/../", "mp4")]
+)
+def test_container_extension_is_url_safe(raw: object, expected: str) -> None:
+    movie = Movie.model_validate({"stream_id": 1, "name": "x", "container_extension": raw})
+    assert movie.container_extension == expected
+    info = MovieInfo.model_validate({"movie_data": {"container_extension": raw}})
+    assert info.container_extension == expected
 
 
 @pytest.mark.parametrize(

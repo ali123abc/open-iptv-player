@@ -82,7 +82,10 @@ class XtreamClient:
 
     async def vod_info(self, stream_id: int) -> MovieInfo:
         """Detail for one movie: plot, cast, duration and artwork."""
-        return MovieInfo.model_validate(await self._get("get_vod_info", vod_id=str(stream_id)))
+        info = MovieInfo.model_validate(await self._get("get_vod_info", vod_id=str(stream_id)))
+        if info.stream_id is None:
+            info = info.model_copy(update={"stream_id": stream_id})
+        return info
 
     async def series_categories(self) -> list[Category]:
         return _categories.validate_python(await self._get("get_series_categories"))
