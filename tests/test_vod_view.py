@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -66,3 +67,17 @@ async def test_start_shows_saved_list_then_syncs_once(cat: Catalogue, client: Xt
     await view._sync_task
     assert calls == [False]
     assert view.message.value.startswith("Couldn't update") and not view.progress.visible
+
+
+async def test_close_cancels_background_sync(cat: Catalogue, client: XtreamClient) -> None:
+    class Slow(VodBrowser):
+        async def refresh_if_stale(self, force: bool = False) -> str | None:
+            await asyncio.sleep(60)
+            return None
+
+    view = VodView(Slow(cat, client, "series"), on_open=_noop, on_category_opened=_noop)
+    await view.start()
+    view.close()
+    assert view._sync_task is not None
+    with pytest.raises(asyncio.CancelledError):
+        await view._sync_task

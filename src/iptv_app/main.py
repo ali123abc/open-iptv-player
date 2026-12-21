@@ -147,6 +147,9 @@ class App:
 
     async def close_account(self) -> None:
         await self.streams.close()
+        for section in self.sections:
+            if isinstance(section, VodView):
+                section.close()
         self.live_view = self.home = None
         self.sections = []
         if self.client:
