@@ -1,8 +1,15 @@
-# Builds desktop apps. Runs from a release (via release-please.yml) or by hand.
+# Builds desktop apps. Runs from a release (via release-please.yml), by hand, or on a PR
+# that changes the packaging, then checks that the packaged app starts.
 name: Build apps
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/build.yml
+      - pyproject.toml
+      - uv.lock
+      - src/main.py
   workflow_call:
     inputs:
       tag_name:
@@ -33,6 +40,44 @@ jobs:
       - run: uv sync --locked
       - name: flet build
         run: uv run flet build ${{ matrix.target }} --yes
+      - name: Smoke test (packaged app starts and stays up)
+        shell: bash
+        run: |
+          if [ "${{ matrix.target }}" = macos ]; then
+            app=$(ls -d build/macos/*.app | head -1)
+            exe="$app/Contents/MacOS/$(ls "$app/Contents/MacOS" | head -1)"
+          else
+            exe=$(ls build/windows/*.exe | head -1)
+          fi
+          echo "Launching: $exe"
+          "$exe" > smoke.log 2>&1 &
+          pid=$!
+          sleep 45
+          if ! kill -0 "$pid" 2>/dev/null; then
+            echo "::error::Packaged app exited within 45 seconds"
+            cat smoke.log
+            exit 1
+          fi
+          if [ "${{ matrix.target }}" = macos ]; then
+            screencapture -x smoke.png || echo "::warning::screenshot failed"
+          else
+            powershell -NoProfile -Command '
+              Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+              $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+              $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+              [System.Drawing.Graphics]::FromImage($img).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+              $img.Save("smoke.png")' || echo "::warning::screenshot failed"
+          fi
+          kill "$pid" 2>/dev/null || true
+          cat smoke.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-test-${{ matrix.target }}
+          path: |
+            smoke.png
+            smoke.log
+          if-no-files-found: ignore
       - name: Package
         shell: bash
         run: |
