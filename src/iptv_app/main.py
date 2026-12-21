@@ -71,7 +71,7 @@ class App:
 
         async def start() -> PlayerView:
             # Runs only after the previous stream has been released.
-            player = PlayerView(channel, url, on_back=self.back_to_channels)
+            player = PlayerView(channel.name, url, on_back=self.back_to_channels)
             self.show(player)
             return player
 

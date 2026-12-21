@@ -1,4 +1,4 @@
-"""Full-window player for one live channel."""
+"""Full-window player for one channel, movie or episode."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ import flet as ft
 import flet_video as fv  # type: ignore[import-untyped]
 
 from iptv_app.playback import friendly_error
-from iptv_core.models import LiveChannel
 
 log = logging.getLogger(__name__)
 
@@ -18,10 +17,8 @@ log = logging.getLogger(__name__)
 class PlayerView(ft.Container):
     """Shows one stream. ``release`` stops it and disposes the native player."""
 
-    def __init__(
-        self, channel: LiveChannel, url: str, on_back: Callable[[], Awaitable[None]]
-    ) -> None:
-        self.channel = channel
+    def __init__(self, title: str, url: str, on_back: Callable[[], Awaitable[None]]) -> None:
+        self.title = title
         self._started = time.monotonic()
         self._first_frame_logged = False
         self.error = ft.Text(color=ft.Colors.RED_300, visible=False, text_align=ft.TextAlign.CENTER)
@@ -44,8 +41,8 @@ class PlayerView(ft.Container):
 
         header = ft.Row(
             [
-                ft.IconButton(ft.Icons.ARROW_BACK, tooltip="Back to channels", on_click=back),
-                ft.Text(channel.name, size=20, weight=ft.FontWeight.BOLD, expand=True),
+                ft.IconButton(ft.Icons.ARROW_BACK, tooltip="Back", on_click=back),
+                ft.Text(title, size=20, weight=ft.FontWeight.BOLD, expand=True),
                 ft.IconButton(ft.Icons.FULLSCREEN, tooltip="Fullscreen", on_click=fullscreen),
             ]
         )
