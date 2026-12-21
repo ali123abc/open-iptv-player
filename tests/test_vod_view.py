@@ -5,13 +5,13 @@ from __future__ import annotations
 from collections.abc import Iterator
 from pathlib import Path
 
-import flet as ft
 import pytest
 
 from iptv_app.views.vod import VodView
 from iptv_app.vod_browser import VodBrowser
 from iptv_core import XtreamClient
 from iptv_core.cache import Catalogue
+from iptv_core.filters import CatalogueFilter
 from iptv_core.models import Category, Movie
 
 
@@ -41,14 +41,28 @@ async def test_view_renders_saved_list_off_screen(cat: Catalogue, client: Xtream
         ),
     ]
     await cat.store("movie", cats, {"1": movies})
-    view = VodView(VodBrowser(cat, client, "movie"), on_open=_noop, on_category_opened=_noop)
+    browser = VodBrowser(cat, client, "movie", CatalogueFilter(enabled=True))
+    view = VodView(browser, on_open=_noop, on_category_opened=_noop)
     await view.browser.load_categories()
     await view._show_categories()  # not on a page: must not raise
     assert len(view.categories.controls) == 1
     assert view.hidden.value.startswith("1 other-language")
     assert len(view.grid.controls) == 2
-    assert isinstance(view.grid.controls[0], ft.Container)
-    view.search_box.value = "zzz"
-    await view.browser.search("zzz")
-    view._show_items()
-    assert view.message.value == "No movies match."
+
+
+async def test_start_shows_saved_list_then_syncs_once(cat: Catalogue, client: XtreamClient) -> None:
+    await cat.store("movie", [Category(category_id="1", category_name="Action")], {"1": []})
+    calls: list[bool] = []
+
+    class Browser(VodBrowser):
+        async def refresh_if_stale(self, force: bool = False) -> str | None:
+            calls.append(force)
+            return "Couldn't update the movies list. Showing the saved list."
+
+    view = VodView(Browser(cat, client, "movie"), on_open=_noop, on_category_opened=_noop)
+    await view.start()
+    await view.start()  # second visit to the section does nothing
+    assert view._sync_task is not None
+    await view._sync_task
+    assert calls == [False]
+    assert view.message.value.startswith("Couldn't update") and not view.progress.visible

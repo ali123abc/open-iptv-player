@@ -100,6 +100,14 @@ class VodView(ft.Container):
         self._sync_task = asyncio.create_task(self._sync(force=False))
 
     async def _sync(self, force: bool) -> None:
+        """Runs as ``_sync_task``; Refresh does nothing while one is running."""
+        try:
+            await self._sync_once(force)
+        finally:
+            self.progress.visible = False
+            self._redraw()
+
+    async def _sync_once(self, force: bool) -> None:
         self.progress.visible = True
         busy = "Updating" if self.browser.categories else "Loading"
         self.message.value = f"{busy} {self.noun}… large lists can take a minute."
@@ -107,6 +115,8 @@ class VodView(ft.Container):
         error = await self.browser.refresh_if_stale(force=force)
         self.progress.visible = False
         self.message.value = error or ""
+        if self.browser.category_id is not None and not self.search_box.value:
+            await self._open(self.browser.category_id)  # show the updated titles
         await self._show_categories()
 
     async def _show_categories(self) -> None:
@@ -141,6 +151,8 @@ class VodView(ft.Container):
         self, category_id: str
     ) -> Callable[[ft.Event[ft.ListTile]], Awaitable[None]]:
         async def handler(_: ft.Event[ft.ListTile]) -> None:
+            if self._search_task:
+                self._search_task.cancel()
             self.search_box.value = ""
             await self._open(category_id)
             for tile, cat in zip(self.categories.controls, self.browser.categories, strict=True):
@@ -187,7 +199,9 @@ class VodView(ft.Container):
         self._redraw()
 
     async def _refresh(self, _: ft.Event[ft.IconButton]) -> None:
-        await self._sync(force=True)
+        if self._sync_task and not self._sync_task.done():
+            return  # already updating
+        self._sync_task = asyncio.create_task(self._sync(force=True))
 
     async def _on_search_change(self, _: ft.Event[ft.TextField]) -> None:
         if self._search_task:
