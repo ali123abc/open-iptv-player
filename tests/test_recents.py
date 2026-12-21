@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from iptv_core import recents as recents_module
+from iptv_core.favourites import Favourites
+from iptv_core.models import LiveChannel
+from iptv_core.recents import Recents
+
+
+class Clock:
+    now = 1_000.0
+
+    def __call__(self) -> float:
+        self.now += 1
+        return self.now
+
+
+def ch(n: int) -> LiveChannel:
+    return LiveChannel(stream_id=n, name=f"Demo Channel {n}")
+
+
+@pytest.fixture
+def recents(tmp_path: Path) -> Iterator[Recents]:
+    r = Recents(tmp_path / "library.sqlite3", clock=Clock(), keep=3)
+    yield r
+    r.close()
+
+
+async def test_newest_first_and_replay_moves_to_top(recents: Recents) -> None:
+    for n in (1, 2, 3):
+        await recents.record(ch(n))
+    await recents.record(ch(1))
+    assert [c.stream_id for c in await recents.channels()] == [1, 3, 2]
+
+
+async def test_keeps_only_the_newest(recents: Recents) -> None:
+    for n in range(1, 7):
+        await recents.record(ch(n))
+    assert [c.stream_id for c in await recents.channels()] == [6, 5, 4]
+
+
+async def test_survives_reopen_and_shares_the_library_file(tmp_path: Path) -> None:
+    path = tmp_path / "library.sqlite3"
+    favs = Favourites(path)
+    r = Recents(path)
+    await r.record(ch(7))
+    await favs.add(ch(8))
+    r.close()
+    again = Recents(path)
+    assert await again.channels() == [ch(7)]
+    assert [c.stream_id for c in await favs.items("live")] == [8]
+    again.close()
+    favs.close()
+
+
+async def test_unreadable_row_is_skipped(recents: Recents) -> None:
+    await recents.record(ch(1))
+
+    def bad() -> None:
+        with recents._db:
+            recents._db.execute("INSERT INTO recent_live VALUES (9, '{}', 2000)")
+
+    bad()
+    assert await recents.channels() == [ch(1)]
+
+
+def test_issue_limit_is_thirty() -> None:
+    assert recents_module.KEEP == 30

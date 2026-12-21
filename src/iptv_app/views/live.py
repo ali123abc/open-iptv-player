@@ -7,13 +7,14 @@ from collections.abc import Awaitable, Callable
 
 import flet as ft
 
-from iptv_app.live_browser import FAVOURITES, LiveBrowser
+from iptv_app.live_browser import FAVOURITES, RECENT, LiveBrowser
 from iptv_core.models import LiveChannel
 
 ROW_HEIGHT = 56
 SEARCH_DELAY = 0.25  # seconds of quiet typing before searching
 NO_MATCH = "No channels match."
 NO_FAVOURITES = "No favourites yet. Click the star next to a channel to add it here."
+NO_RECENT = "Channels you watch will show here."
 
 
 def _logo(channel: LiveChannel) -> ft.Control:
@@ -27,6 +28,11 @@ def _logo(channel: LiveChannel) -> ft.Control:
         fit=ft.BoxFit.CONTAIN,
         error_content=placeholder,
     )
+
+
+def _own_icon(category_id: str) -> ft.Control | None:
+    icons = {FAVOURITES: ft.Icons.STAR, RECENT: ft.Icons.HISTORY}
+    return ft.Icon(icons[category_id], size=18) if category_id in icons else None
 
 
 class LiveView(ft.Container):
@@ -110,7 +116,7 @@ class LiveView(ft.Container):
             await self._open(first)
         self.categories.controls = [
             ft.ListTile(
-                leading=ft.Icon(ft.Icons.STAR, size=18) if c.category_id == FAVOURITES else None,
+                leading=_own_icon(c.category_id),
                 title=ft.Text(c.category_name, no_wrap=True),
                 dense=True,
                 selected=c.category_id == self.browser.category_id,
@@ -147,16 +153,20 @@ class LiveView(ft.Container):
         if self.browser.has_more:
             rows.append(ft.TextButton("Show more", on_click=self._more))
         self.channels.controls = rows
-        hints = (NO_MATCH, NO_FAVOURITES)
+        hints = (NO_MATCH, NO_FAVOURITES, NO_RECENT)
         if self.search_box.value and not self.browser.channels:
             self.message.value = NO_MATCH
         elif self.browser.category_id == FAVOURITES and not self.browser.channels:
             self.message.value = NO_FAVOURITES
+        elif self.browser.category_id == RECENT and not self.browser.channels:
+            self.message.value = NO_RECENT
         elif self.message.value in hints:
             self.message.value = ""
 
     def _channel_row(self, channel: LiveChannel) -> ft.Control:
         async def play(_: ft.Event[ft.ListTile]) -> None:
+            await self.browser.record_play(channel)
+            self._show_channels()  # drawn from state when the list is shown again
             await self.on_play(channel)
 
         trailing = None

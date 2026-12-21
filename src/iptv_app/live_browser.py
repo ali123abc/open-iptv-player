@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 from dataclasses import dataclass, field
 
 from iptv_core import AuthError, XtreamClient, XtreamError
 from iptv_core.cache import Catalogue
 from iptv_core.favourites import Favourites
 from iptv_core.models import Category, LiveChannel
+from iptv_core.recents import Recents
 from iptv_core.redact import redact
 
 log = logging.getLogger(__name__)
 
 PAGE_SIZE = 300
 SEARCH_LIMIT = 200
-FAVOURITES = "favourites"  # pseudo category id; provider ids are numeric
+FAVOURITES = "favourites"  # pseudo category ids; provider ids are numeric
+RECENT = "recent"
 
 
 @dataclass
@@ -29,6 +32,7 @@ class LiveBrowser:
     favourites: Favourites | None = None
     favourite_ids: set[int] = field(default_factory=set)
     searching: bool = False
+    recents: Recents | None = None
 
     async def load_categories(self) -> None:
         self.categories = await self.catalogue.categories("live")
@@ -36,10 +40,24 @@ class LiveBrowser:
             self.favourite_ids = await self.favourites.ids("live")
 
     def sidebar(self) -> list[Category]:
-        """The categories to list: Favourites first (when kept), then the provider's."""
-        if self.favourites is None:
-            return self.categories
-        return [Category(category_id=FAVOURITES, category_name="Favourites"), *self.categories]
+        """The categories to list: Favourites and Recent first (when kept), then the provider's."""
+        own = []
+        if self.favourites is not None:
+            own.append(Category(category_id=FAVOURITES, category_name="Favourites"))
+        if self.recents is not None:
+            own.append(Category(category_id=RECENT, category_name="Recent"))
+        return [*own, *self.categories]
+
+    async def record_play(self, channel: LiveChannel) -> None:
+        """Remember a played channel; the Recent list shows it next time it opens."""
+        if self.recents is None:
+            return
+        try:
+            await self.recents.record(channel)
+            if self.category_id == RECENT and not self.searching:
+                self.channels = await self.recents.channels()
+        except sqlite3.Error as exc:  # never stands in the way of playback
+            log.warning("Could not save the recent channel: %s", type(exc).__name__)
 
     async def toggle_favourite(self, channel: LiveChannel) -> bool:
         """Star or unstar ``channel``; returns whether it is a favourite now."""
@@ -88,6 +106,11 @@ class LiveBrowser:
             if self.favourites and not self.channels:
                 items = await self.favourites.items("live")
                 self.channels = [c for c in items if isinstance(c, LiveChannel)]
+            self.has_more = False
+            return
+        if self.category_id == RECENT:
+            if self.recents and not self.channels:
+                self.channels = await self.recents.channels()
             self.has_more = False
             return
         page = await self.catalogue.items_in_category(
