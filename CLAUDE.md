@@ -60,6 +60,18 @@ make run         # run the app (needs a display)
 - Do not add dependencies without saying why in the PR description.
 - Do not edit `CHANGELOG.md` by hand.
 
+## Which model for which work (cost)
+
+Credits are limited, so use the cheapest model that can do the job:
+
+- **Opus:** architecture decisions and hard debugging only. Rare.
+- **Sonnet 5.5:** the default. Feature tickets, UI work, reviews, CI fixes.
+- **Haiku 5.5:** docs, writing and triaging tickets, small mechanical fixes.
+- The GitHub workflows (`claude-review.yml`, `claude.yml`) run on Sonnet with a turn limit.
+- At most two threads at once. A thread stops when its milestone is done.
+- Overnight work runs as scheduled Sonnet runs that each take one or two
+  `agent-ready` tickets, then stop.
+
 ## CI and merging (ADR 0011)
 
 - Open a PR as a **draft** while you work. Drafts get the fast CI only: lint, mypy and
