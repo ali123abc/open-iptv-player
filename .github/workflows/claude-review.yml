@@ -1,13 +1,44 @@
-# Automated Claude review on every non-draft PR.
+# Claude review on ready (non-draft) PRs, then auto-merge for small, clean PRs (ADR 0011).
+# Open PRs as drafts while working: drafts get the fast CI only. Marking a PR ready
+# runs this review; every later push to a ready PR is reviewed again.
 name: Claude review
 
 on:
   pull_request:
-    types: [opened, synchronize, ready_for_review, reopened]
+    types: [opened, synchronize, ready_for_review, reopened, labeled, unlabeled]
+
+concurrency:
+  # Each label change gets its own group, so it never cancels a running review or
+  # another label's run (two labels added at once arrive as two events).
+  group: claude-review-${{ github.event.pull_request.number }}-${{ contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) && format('label-{0}', github.event.label.name) || 'code' }}
+  cancel-in-progress: true
 
 jobs:
+  # A new push must be reviewed again before it can merge itself, and a needs-human
+  # label stops it merging itself at all.
+  hold:
+    if: >-
+      github.event.action == 'synchronize'
+      || (github.event.action == 'labeled' && github.event.label.name == 'needs-human')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Turn off auto-merge until the new commits are reviewed
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
+          PR: ${{ github.event.pull_request.html_url }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then exit 0; fi
+          gh pr merge --disable-auto "$PR" || true
+
   review:
-    if: github.event.pull_request.draft == false
+    if: >-
+      github.event.pull_request.draft == false
+      && !startsWith(github.head_ref, 'release-please--')
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'
+      && contains(fromJSON('["opened", "synchronize", "ready_for_review", "reopened"]'), github.event.action)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -26,3 +57,66 @@ jobs:
           plugins: "code-review@claude-plugins-official"
           prompt: "/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}"
           claude_args: '--allowedTools "mcp__github_inline_comment__create_inline_comment"'
+
+  # Turns on GitHub auto-merge (squash) when every rule below holds. GitHub then merges
+  # once the required checks pass. Anything else waits for Ali.
+  auto-merge:
+    needs: review
+    if: >-
+      always()
+      && (needs.review.result == 'success'
+          || (github.event.action == 'unlabeled' && github.event.label.name == 'needs-human'))
+      && github.event.pull_request.draft == false
+      && !startsWith(github.head_ref, 'release-please--')
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      MAX_CHANGED_LINES: 300
+      REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pr=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+          sha=$(jq -r .head.sha <<<"$pr")
+          changed=$(jq '.additions + .deletions' <<<"$pr")
+          labels=$(jq -r '[.labels[].name] | join(",")' <<<"$pr")
+          files=$(gh api "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" --jq '.[].filename')
+          # Inline comments Claude left on this exact commit are review findings.
+          findings=$(gh api "repos/$REPO/pulls/$PR_NUMBER/comments?per_page=100" \
+            --jq "[.[] | select(.original_commit_id == \"$sha\" and .user.type == \"Bot\")] | length")
+
+          reason=""
+          if [[ ",$labels," == *",needs-human,"* ]]; then reason="labelled needs-human"
+          elif [ "$changed" -gt "$MAX_CHANGED_LINES" ]; then reason="$changed changed lines (limit $MAX_CHANGED_LINES)"
+          elif grep -q '^\.github/' <<<"$files"; then reason="changes files under .github/"
+          elif [ "$findings" -gt 0 ]; then reason="Claude review left $findings comment(s)"
+          fi
+
+          if [ -n "$reason" ]; then
+            echo "Not auto-merging: $reason" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Auto-merge on: small PR, clean review" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "eligible=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Turn on auto-merge
+        if: steps.decide.outputs.eligible == 'true'
+        env:
+          # A token of Ali's, so the merge triggers the push workflows on main
+          # (merges made with GITHUB_TOKEN start no workflows).
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
+          PR: ${{ github.event.pull_request.html_url }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::AUTOMERGE_TOKEN secret is not set, so auto-merge is off. See ADR 0011."
+            exit 0
+          fi
+          gh pr merge --auto --squash "$PR"
