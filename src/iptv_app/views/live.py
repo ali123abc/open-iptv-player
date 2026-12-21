@@ -18,6 +18,8 @@ from iptv_app.views.parts import (
     category_tile,
     search_field,
     section_header,
+    skeleton_rows,
+    try_again_button,
 )
 from iptv_core.models import LiveChannel
 
@@ -74,6 +76,7 @@ class LiveView(ft.Container):
         self.channels = ft.ListView(item_extent=ROW_HEIGHT, expand=True)
         self.message = ft.Text(color=ft.Colors.ON_SURFACE_VARIANT)
         self.progress = ft.ProgressBar(visible=False)
+        self.retry = try_again_button(self._refresh)
         self.search_box = search_field("Search channels", self._on_search_change)
 
         async def sign_out(_: ft.Event[ft.IconButton]) -> None:
@@ -93,7 +96,7 @@ class LiveView(ft.Container):
         body = ft.Row(
             [
                 ft.Container(self.categories, width=CATEGORY_WIDTH),
-                ft.Column([self.message, self.channels], expand=True),
+                ft.Column([self.message, self.retry, self.channels], expand=True),
             ],
             expand=True,
         )
@@ -117,10 +120,16 @@ class LiveView(ft.Container):
         self.progress.visible = True
         busy = "Updating" if self.browser.categories else "Loading"
         self.message.value = f"{busy} channels…"
+        self.retry.visible = False
+        if not self.browser.categories:
+            self.channels.controls = skeleton_rows()
         self.update()
         error = await self.browser.refresh_if_stale(force=force)
         self.progress.visible = False
         self.message.value = error or ""
+        self.retry.visible = bool(error)
+        if error and not self.browser.categories:
+            self.channels.controls = []
         await self._show_categories()
 
     async def _show_categories(self) -> None:

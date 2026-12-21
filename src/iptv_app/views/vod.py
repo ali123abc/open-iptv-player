@@ -16,6 +16,8 @@ from iptv_app.views.parts import (
     category_tile,
     search_field,
     section_header,
+    skeleton_tiles,
+    try_again_button,
 )
 from iptv_app.vod_browser import NOUN, VodBrowser
 from iptv_core.models import Movie, Series
@@ -86,6 +88,7 @@ class VodView(ft.Container):
             color=ft.Colors.ON_SURFACE_VARIANT, theme_style=ft.TextThemeStyle.BODY_SMALL
         )
         self.progress = ft.ProgressBar(visible=False)
+        self.retry = try_again_button(self._refresh)
         self.search_box = search_field(f"Search {self.noun}", self._on_search_change)
         header = section_header(
             self.noun.capitalize(),
@@ -99,7 +102,7 @@ class VodView(ft.Container):
         body = ft.Row(
             [
                 ft.Container(ft.Column([self.categories, self.hidden]), width=CATEGORY_WIDTH),
-                ft.Column([self.message, self.grid], expand=True),
+                ft.Column([self.message, self.retry, self.grid], expand=True),
             ],
             expand=True,
         )
@@ -138,10 +141,16 @@ class VodView(ft.Container):
         self.progress.visible = True
         busy = "Updating" if self.browser.categories else "Loading"
         self.message.value = f"{busy} {self.noun}… large lists can take a minute."
+        self.retry.visible = False
+        if not self.browser.categories:
+            self.grid.controls = skeleton_tiles()
         self._redraw()
         error = await self.browser.refresh_if_stale(force=force)
         self.progress.visible = False
         self.message.value = error or ""
+        self.retry.visible = bool(error)
+        if error and not self.browser.categories:
+            self.grid.controls = []
         if self.browser.category_id is not None and not self.search_box.value:
             await self._open(self.browser.category_id)  # show the updated titles
         await self._show_categories()

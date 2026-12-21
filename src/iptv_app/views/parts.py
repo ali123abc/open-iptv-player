@@ -78,3 +78,29 @@ def category_tile(
         selected=selected,
         on_click=on_click,
     )
+
+
+def skeleton_rows(count: int = 12, height: int = 64) -> list[ft.Control]:
+    """Grey bars shown in place of a list that is loading for the first time."""
+    return [
+        ft.Container(
+            height=height - metrics().gap,
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
+            border_radius=metrics().radius,
+            margin=ft.Margin.only(bottom=metrics().gap),
+        )
+        for _ in range(count)
+    ]
+
+
+def skeleton_tiles(count: int = 18) -> list[ft.Control]:
+    """Grey poster shapes shown in place of a grid that is loading for the first time."""
+    return [
+        ft.Container(bgcolor=ft.Colors.SURFACE_CONTAINER, border_radius=metrics().radius_small)
+        for _ in range(count)
+    ]
+
+
+def try_again_button(on_click: Handler) -> ft.TextButton:
+    """Hidden until a load fails; offers another go."""
+    return ft.TextButton("Try again", icon=ft.Icons.REFRESH, on_click=on_click, visible=False)
