@@ -86,11 +86,19 @@ class MovieDetailView(_DetailView):
     def __init__(self, detail: MovieDetail, on_play: Play, on_back: Back) -> None:
         super().__init__(detail.movie.name, on_back)
         self.detail = detail
+        self.on_play = on_play
 
         async def play(_: ft.Event[ft.Button]) -> None:
-            await on_play(detail.movie.name, detail.url())
+            await self.play()
 
-        self.actions.controls = [ft.FilledButton("Play", icon=ft.Icons.PLAY_ARROW, on_click=play)]
+        # Disabled until the details load, so Play uses the detail's container.
+        self.play_button = ft.FilledButton(
+            "Play", icon=ft.Icons.PLAY_ARROW, on_click=play, disabled=True
+        )
+        self.actions.controls = [self.play_button]
+
+    async def play(self) -> None:
+        await self.on_play(self.detail.movie.name, self.detail.url())
 
     async def start(self) -> None:
         await self.detail.load()
@@ -100,7 +108,8 @@ class MovieDetailView(_DetailView):
         director = info.director if info else None
         extra = [ft.Text(f"Cast: {cast}", size=12)] if cast else []
         extra += [ft.Text(f"Director: {director}", size=12)] if director else []
-        self.actions.controls = [*self.actions.controls, *extra]
+        self.actions.controls = [self.play_button, *extra]
+        self.play_button.disabled = False  # playable even when the details failed
         self._redraw()
 
 

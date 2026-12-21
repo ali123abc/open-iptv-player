@@ -28,6 +28,24 @@ async def test_movie_view(client: XtreamClient, api: respx.MockRouter) -> None:
     assert not view.message.visible and not view.loading.visible
     texts = [c.value for c in view.actions.controls if isinstance(c, ft.Text)]
     assert texts == ["Cast: Demo Actor, Another Actor", "Director: Demo Director"]
+    assert not view.play_button.disabled
+    await view.play()
+    assert played == [
+        ("Demo Film", client.movie_url(Movie(stream_id=501, name="x", container_extension="mkv")))
+    ]
+
+
+async def test_movie_view_error_still_playable(client: XtreamClient, api: respx.MockRouter) -> None:
+    api.get("/player_api.php").respond(status_code=401)
+
+    async def noop(*_: object) -> None:
+        return None
+
+    view = MovieDetailView(MovieDetail(client, Movie(stream_id=1, name="Bare")), noop, noop)
+    assert view.play_button.disabled
+    await view.start()
+    assert view.message.visible and "expired" in (view.message.value or "")
+    assert not view.play_button.disabled and view.facts.value == ""
 
 
 async def test_series_view_switches_seasons(client: XtreamClient, api: respx.MockRouter) -> None:
