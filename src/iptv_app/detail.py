@@ -61,6 +61,11 @@ class MovieDetail:
             self.error = _error_message("Movie", exc)
 
     @property
+    def backdrop(self) -> str | None:
+        """Wide artwork for behind the page, when the server has any."""
+        return self.info.backdrop if self.info else None
+
+    @property
     def poster(self) -> str | None:
         return (self.info and (self.info.poster or self.info.backdrop)) or self.movie.stream_icon
 
@@ -118,6 +123,11 @@ class SeriesDetail:
     @property
     def plot(self) -> str | None:
         return (self.info and self.info.plot) or self.series.plot
+
+    @property
+    def backdrop(self) -> str | None:
+        """Wide artwork for behind the page, when the server has any."""
+        return self.info.backdrop if self.info else None
 
     @property
     def poster(self) -> str | None:
