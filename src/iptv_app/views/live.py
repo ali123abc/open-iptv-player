@@ -11,6 +11,7 @@ import flet as ft
 
 from iptv_app.guide_service import Guide, NowNext
 from iptv_app.live_browser import FAVOURITES, RECENT, LiveBrowser
+from iptv_app.theme import metrics
 from iptv_core.models import LiveChannel
 
 ROW_HEIGHT = 64
@@ -76,7 +77,7 @@ class LiveView(ft.Container):
 
         header = ft.Row(
             [
-                ft.Text("Live TV", size=22, weight=ft.FontWeight.BOLD),
+                ft.Text("Live TV", theme_style=ft.TextThemeStyle.HEADLINE_LARGE),
                 self.search_box,
                 ft.IconButton(ft.Icons.REFRESH, tooltip="Update channels", on_click=self._refresh),
                 ft.IconButton(
@@ -84,7 +85,7 @@ class LiveView(ft.Container):
                 ),
                 ft.IconButton(ft.Icons.LOGOUT, tooltip="Sign out", on_click=sign_out),
             ],
-            spacing=16,
+            spacing=metrics().gap,
         )
         body = ft.Row(
             [
@@ -96,7 +97,7 @@ class LiveView(ft.Container):
         )
         super().__init__(
             content=ft.Column([header, self.progress, body], expand=True),
-            padding=16,
+            padding=metrics().margin,
             expand=True,
         )
 
@@ -204,10 +205,15 @@ class LiveView(ft.Container):
             return None
         return ft.Column(
             [
-                ft.Text(info.now.title, size=12, color=ft.Colors.ON_SURFACE_VARIANT, no_wrap=True),
+                ft.Text(
+                    info.now.title,
+                    theme_style=ft.TextThemeStyle.BODY_SMALL,
+                    color=ft.Colors.ON_SURFACE_VARIANT,
+                    no_wrap=True,
+                ),
                 ft.ProgressBar(value=info.progress(time.time()), bar_height=3, width=160),
             ],
-            spacing=2,
+            spacing=metrics().gap_tiny,
         )
 
     # ---- Guide ----------------------------------------------------------------------
@@ -270,7 +276,7 @@ class LiveView(ft.Container):
                     ft.Text(
                         "Paste an XMLTV address, such as your provider's xmltv.php link. "
                         "It is kept in the system keychain.",
-                        size=12,
+                        theme_style=ft.TextThemeStyle.BODY_SMALL,
                     ),
                     field,
                 ],

@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 import flet as ft
 
 from iptv_app.detail import MovieDetail, SeriesDetail, format_duration
+from iptv_app.theme import metrics
 from iptv_core.models import Episode
 
 Play = Callable[[str, str], Awaitable[None]]  # (title, url)
@@ -49,12 +50,19 @@ class _DetailView(ft.Container):
         header = ft.Row(
             [
                 ft.IconButton(ft.Icons.ARROW_BACK, tooltip="Back", on_click=back),
-                ft.Text(title, size=22, weight=ft.FontWeight.BOLD, expand=True),
+                ft.Text(
+                    title,
+                    theme_style=ft.TextThemeStyle.HEADLINE_LARGE,
+                    max_lines=2,
+                    overflow=ft.TextOverflow.ELLIPSIS,
+                    tooltip=title,
+                    expand=True,
+                ),
                 self.star,
             ]
         )
         text = ft.Column(
-            [self.facts, self.plot, self.message, self.actions], expand=True, spacing=12
+            [self.facts, self.plot, self.message, self.actions], expand=True, spacing=metrics().gap
         )
         super().__init__(
             content=ft.Column(
@@ -64,13 +72,13 @@ class _DetailView(ft.Container):
                     ft.Row(
                         [self.poster, text],
                         expand=True,
-                        spacing=24,
+                        spacing=metrics().gap_large,
                         vertical_alignment=ft.CrossAxisAlignment.START,
                     ),
                 ],
                 expand=True,
             ),
-            padding=16,
+            padding=metrics().margin,
             expand=True,
         )
 
@@ -125,8 +133,12 @@ class MovieDetailView(_DetailView):
         self._show(d.poster, d.facts, info.plot if info else None, d.error)
         cast = info.cast if info else None
         director = info.director if info else None
-        extra = [ft.Text(f"Cast: {cast}", size=12)] if cast else []
-        extra += [ft.Text(f"Director: {director}", size=12)] if director else []
+        extra = [ft.Text(f"Cast: {cast}", theme_style=ft.TextThemeStyle.BODY_SMALL)] if cast else []
+        extra += (
+            [ft.Text(f"Director: {director}", theme_style=ft.TextThemeStyle.BODY_SMALL)]
+            if director
+            else []
+        )
         self.actions.controls = [self.play_button, *extra]
         self.play_button.disabled = False  # playable even when the details failed
         self._redraw()

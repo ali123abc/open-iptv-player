@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable
 import flet as ft
 
 from iptv_app.global_search import GlobalSearch, Results
+from iptv_app.theme import metrics
 from iptv_core.models import LiveChannel, Movie, Series
 
 SEARCH_DELAY = 0.25  # seconds of quiet typing before searching
@@ -38,14 +39,14 @@ class SearchView(ft.Container):
         super().__init__(
             content=ft.Column(
                 [
-                    ft.Text("Search", size=22, weight=ft.FontWeight.BOLD),
+                    ft.Text("Search", theme_style=ft.TextThemeStyle.HEADLINE_LARGE),
                     self.box,
                     self.message,
                     self.results,
                 ],
                 expand=True,
             ),
-            padding=16,
+            padding=metrics().margin,
             expand=True,
         )
 
@@ -86,7 +87,7 @@ class SearchView(ft.Container):
         for title, icon, items in groups:
             if not items:
                 continue
-            rows.append(ft.Text(title, size=16, weight=ft.FontWeight.BOLD))
+            rows.append(ft.Text(title, theme_style=ft.TextThemeStyle.TITLE_MEDIUM))
             rows += [self._row(icon, item) for item in items]
         return rows
 

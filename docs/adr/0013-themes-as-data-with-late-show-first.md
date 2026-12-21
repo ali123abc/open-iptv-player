@@ -14,7 +14,9 @@ start with Late Show and wants people to be able to switch between all three lat
 
 `iptv_app/theme.py` holds every colour. A theme is a frozen `Theme` value with a stable key,
 a name and a `Palette` whose fields are all required. `THEMES` is the registry.
-`apply_theme` turns a palette into Material colour roles on the page.
+`apply_theme` turns a palette into Material colour roles on the page, and the theme's fonts
+into text styles. Spacing and corners are the theme's `Metrics`, read through `metrics()`.
+Fonts are bundled in `src/assets/fonts` with their licences.
 
 Views use roles only (`ft.Colors.PRIMARY`, `ON_SURFACE_VARIANT`). A test fails on any other
 colour. The settings file stores the theme's key, and an unknown key falls back to Late Show.
@@ -28,5 +30,6 @@ colour. The settings file stores the theme's key, and an unknown key falls back 
 ## Consequences
 
 Adding a theme is one new value, checked for completeness and contrast by the existing tests,
-and roles let the page recolour without rebuilding views. Layout is not part of a theme yet:
+and roles let the page recolour without rebuilding views. Spacing is read when a view is
+built, so a theme picker has to rebuild screens for it, but never the player (one stream). Layout is not part of a theme yet:
 if Signal or Ident need different layouts, that is a new decision.

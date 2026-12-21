@@ -1,7 +1,7 @@
 """Every registered theme is complete and readable, and views never pick their own colours."""
 
 import re
-from dataclasses import asdict, fields
+from dataclasses import asdict, fields, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -9,7 +9,17 @@ from typing import cast
 import flet as ft
 import pytest
 
-from iptv_app.theme import DEFAULT, THEMES, Theme, apply_theme, color_scheme, find_theme
+from iptv_app.theme import (
+    DEFAULT,
+    FONT_FILES,
+    THEMES,
+    Theme,
+    apply_theme,
+    color_scheme,
+    find_theme,
+    metrics,
+    text_theme,
+)
 from iptv_core.settings import Settings
 
 APP = Path(__file__).parent.parent / "src" / "iptv_app"
@@ -67,11 +77,14 @@ def test_settings_start_on_the_default_theme() -> None:
 
 @every_theme
 def test_apply_theme_colours_the_page(theme: Theme) -> None:
-    page = SimpleNamespace(theme_mode=None, dark_theme=None)
-    apply_theme(cast(ft.Page, page), theme)
+    page = fake_page()
+    apply_theme(page, theme)
+    assert page.dark_theme is not None and page.fonts == FONT_FILES
     assert page.theme_mode is ft.ThemeMode.DARK
     scheme = page.dark_theme.color_scheme
     assert scheme == color_scheme(theme.palette)
+    assert page.dark_theme.text_theme == text_theme(theme)
+    assert page.dark_theme.font_family == theme.fonts.body
     for role in ("surface", "surface_container", "primary", "tertiary", "error"):
         text = "on_surface" if role == "surface_container" else f"on_{role}"
         assert contrast(getattr(scheme, text), getattr(scheme, role)) >= 4.5, role
@@ -86,3 +99,44 @@ def test_only_the_theme_module_names_colours() -> None:
         literals |= set(re.findall(r"#[0-9A-Fa-f]{3,8}\b", source))
         literals |= set(re.findall(r"color=[\"'](\w+)", source))
         assert not literals, f"{path.name} uses {sorted(literals)}; use a colour role"
+
+
+def fake_page() -> ft.Page:
+    return cast(ft.Page, SimpleNamespace(theme_mode=None, dark_theme=None, fonts=None))
+
+
+@every_theme
+def test_fonts_are_bundled_with_a_licence(theme: Theme) -> None:
+    assets = APP.parent / "assets"
+    for family in (theme.fonts.title, theme.fonts.body):
+        font = assets / FONT_FILES[family]
+        assert font.read_bytes()[:4] == b"\x00\x01\x00\x00", f"{font.name} is not a TrueType font"
+        assert "Open Font License" in (font.parent / f"OFL-{family}.txt").read_text("utf-8")
+
+
+@every_theme
+def test_every_text_style_is_set_and_readable(theme: Theme) -> None:
+    styles = text_theme(theme)
+    for field in fields(ft.TextTheme):
+        if field.name.startswith("_"):
+            continue
+        style = getattr(styles, field.name)
+        assert style.size >= 12, field.name
+        assert style.font_family in FONT_FILES, field.name
+        assert style.color == theme.palette.text, field.name
+
+
+def test_applying_another_theme_changes_the_metrics() -> None:
+    other = replace(DEFAULT, metrics=replace(DEFAULT.metrics, radius=0))
+    try:
+        apply_theme(fake_page(), other)
+        assert metrics().radius == 0
+    finally:
+        apply_theme(fake_page(), DEFAULT)
+    assert metrics() is DEFAULT.metrics
+
+
+def test_views_take_text_sizes_from_the_theme() -> None:
+    for path in (APP / "views").glob("*.py"):
+        for call in re.findall(r"ft\.Text\((?:[^()]|\([^()]*\))*\)", path.read_text("utf-8")):
+            assert not re.search(r"\bsize=", call), f"{path.name}: {call}"

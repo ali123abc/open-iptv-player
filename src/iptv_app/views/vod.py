@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable
 import flet as ft
 
 from iptv_app.live_browser import FAVOURITES
+from iptv_app.theme import metrics
 from iptv_app.vod_browser import NOUN, VodBrowser
 from iptv_core.models import Movie, Series
 
@@ -51,12 +52,14 @@ class VodView(ft.Container):
         self.grid = ft.GridView(
             max_extent=POSTER_WIDTH + 20,
             child_aspect_ratio=0.62,
-            spacing=12,
-            run_spacing=12,
+            spacing=metrics().gap,
+            run_spacing=metrics().gap,
             expand=True,
         )
         self.message = ft.Text(color=ft.Colors.ON_SURFACE_VARIANT)
-        self.hidden = ft.Text(color=ft.Colors.ON_SURFACE_VARIANT, size=12)
+        self.hidden = ft.Text(
+            color=ft.Colors.ON_SURFACE_VARIANT, theme_style=ft.TextThemeStyle.BODY_SMALL
+        )
         self.progress = ft.ProgressBar(visible=False)
         self.search_box = ft.TextField(
             hint_text=f"Search {self.noun}",
@@ -67,13 +70,13 @@ class VodView(ft.Container):
         )
         header = ft.Row(
             [
-                ft.Text(self.noun.capitalize(), size=22, weight=ft.FontWeight.BOLD),
+                ft.Text(self.noun.capitalize(), theme_style=ft.TextThemeStyle.HEADLINE_LARGE),
                 self.search_box,
                 ft.IconButton(
                     ft.Icons.REFRESH, tooltip=f"Update {self.noun}", on_click=self._refresh
                 ),
             ],
-            spacing=16,
+            spacing=metrics().gap,
         )
         body = ft.Row(
             [
@@ -85,7 +88,7 @@ class VodView(ft.Container):
         )
         super().__init__(
             content=ft.Column([header, self.progress, body], expand=True),
-            padding=16,
+            padding=metrics().margin,
             expand=True,
         )
 
@@ -201,12 +204,15 @@ class VodView(ft.Container):
 
         return ft.Container(
             ft.Column(
-                [_poster(item), ft.Text(item.name, max_lines=2, size=12)],
-                spacing=4,
+                [
+                    _poster(item),
+                    ft.Text(item.name, max_lines=2, theme_style=ft.TextThemeStyle.BODY_SMALL),
+                ],
+                spacing=metrics().gap_tiny,
             ),
             on_click=open_item,
             ink=True,
-            border_radius=6,
+            border_radius=metrics().radius_small,
             tooltip=item.name,
         )
 
