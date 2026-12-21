@@ -3,6 +3,10 @@
 # runner with Chocolatey when missing). Unsigned for now (issue #73).
 set -euo pipefail
 
+# Git Bash rewrites arguments that start with "/" (like /DAppVersion=...) as paths.
+# Inno Setup's switches all look like that, so turn the rewriting off.
+export MSYS2_ARG_CONV_EXCL="*"
+
 iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
 if [ ! -x "$iscc" ]; then
   # Pinned so a release never picks up a changed package by surprise.
@@ -11,7 +15,7 @@ fi
 
 src=$(cygpath -w "$PWD/build/windows")
 out=$(cygpath -w "$DIST")
-"$iscc" /Qp "/DAppVersion=$VERSION" "/DSourceDir=$src" "/DOutputDir=$out" \
+"$iscc" "/DAppVersion=$VERSION" "/DSourceDir=$src" "/DOutputDir=$out" \
   "$(cygpath -w "$PWD/packaging/windows/installer.iss")"
 
 setup="$DIST/Open-IPTV-Player-$VERSION-windows-setup.exe"
