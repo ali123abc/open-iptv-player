@@ -10,6 +10,13 @@ import flet as ft
 
 from iptv_app.live_browser import FAVOURITES
 from iptv_app.theme import metrics
+from iptv_app.views.parts import (
+    CATEGORY_HEIGHT,
+    CATEGORY_WIDTH,
+    category_tile,
+    search_field,
+    section_header,
+)
 from iptv_app.vod_browser import NOUN, VodBrowser
 from iptv_core.models import Movie, Series
 
@@ -48,7 +55,7 @@ class VodView(ft.Container):
         self._started = False
         self._sync_task: asyncio.Task[None] | None = None
 
-        self.categories = ft.ListView(item_extent=48, expand=True)
+        self.categories = ft.ListView(item_extent=CATEGORY_HEIGHT, expand=True)
         self.grid = ft.GridView(
             max_extent=POSTER_WIDTH + 20,
             child_aspect_ratio=0.62,
@@ -61,27 +68,19 @@ class VodView(ft.Container):
             color=ft.Colors.ON_SURFACE_VARIANT, theme_style=ft.TextThemeStyle.BODY_SMALL
         )
         self.progress = ft.ProgressBar(visible=False)
-        self.search_box = ft.TextField(
-            hint_text=f"Search {self.noun}",
-            prefix_icon=ft.Icons.SEARCH,
-            dense=True,
-            expand=True,
-            on_change=self._on_search_change,
-        )
-        header = ft.Row(
+        self.search_box = search_field(f"Search {self.noun}", self._on_search_change)
+        header = section_header(
+            self.noun.capitalize(),
+            self.search_box,
             [
-                ft.Text(self.noun.capitalize(), theme_style=ft.TextThemeStyle.HEADLINE_LARGE),
-                self.search_box,
                 ft.IconButton(
                     ft.Icons.REFRESH, tooltip=f"Update {self.noun}", on_click=self._refresh
-                ),
+                )
             ],
-            spacing=metrics().gap,
         )
         body = ft.Row(
             [
-                ft.Container(ft.Column([self.categories, self.hidden]), width=280),
-                ft.VerticalDivider(width=1),
+                ft.Container(ft.Column([self.categories, self.hidden]), width=CATEGORY_WIDTH),
                 ft.Column([self.message, self.grid], expand=True),
             ],
             expand=True,
@@ -136,12 +135,11 @@ class VodView(ft.Container):
             first = self.start_category if self.start_category in ids else cats[0].category_id
             await self._open(first)
         self.categories.controls = [
-            ft.ListTile(
-                leading=ft.Icon(ft.Icons.STAR, size=18) if c.category_id == FAVOURITES else None,
-                title=ft.Text(c.category_name, no_wrap=True),
-                dense=True,
-                selected=c.category_id == self.browser.category_id,
-                on_click=self._category_clicked(c.category_id),
+            category_tile(
+                c.category_name,
+                c.category_id == self.browser.category_id,
+                self._category_clicked(c.category_id),
+                ft.Icons.STAR if c.category_id == FAVOURITES else None,
             )
             for c in self.browser.sidebar()
         ]

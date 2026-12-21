@@ -18,6 +18,7 @@ from iptv_app.playback import OneStream
 from iptv_app.theme import apply_theme, find_theme
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
 from iptv_app.views.live import LiveView
+from iptv_app.views.parts import side_rail
 from iptv_app.views.player import PlayerView
 from iptv_app.views.search import SearchView
 from iptv_app.views.sign_in import sign_in_view
@@ -99,18 +100,8 @@ class App:
         )
         self.sections = [view, self._vod_view("movie"), self._vod_view("series"), search]
         self.section.content = view
-        rail = ft.NavigationRail(
-            selected_index=0,
-            label_type=ft.NavigationRailLabelType.ALL,
-            destinations=[
-                ft.NavigationRailDestination(icon=ft.Icons.LIVE_TV, label="Live TV"),
-                ft.NavigationRailDestination(icon=ft.Icons.MOVIE, label="Movies"),
-                ft.NavigationRailDestination(icon=ft.Icons.TV, label="Series"),
-                ft.NavigationRailDestination(icon=ft.Icons.SEARCH, label="Search"),
-            ],
-            on_change=self._section_changed,
-        )
-        self.home = ft.Row([rail, ft.VerticalDivider(width=1), self.section], expand=True)
+        rail = side_rail(self._section_changed)
+        self.home = ft.Row([rail, self.section], spacing=0, expand=True)
         self.show(self.home)
         self._guide_task = asyncio.create_task(self._start_guide())
         await view.start()
@@ -308,6 +299,7 @@ class App:
 
 async def main(page: ft.Page) -> None:
     page.title = "Open IPTV Player"
+    page.padding = 0  # the side rail reaches the window's edges
     app = App(page)
     apply_theme(page, find_theme(app.settings.theme))
 

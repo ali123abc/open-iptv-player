@@ -12,6 +12,13 @@ import flet as ft
 from iptv_app.guide_service import Guide, NowNext
 from iptv_app.live_browser import FAVOURITES, RECENT, LiveBrowser
 from iptv_app.theme import metrics
+from iptv_app.views.parts import (
+    CATEGORY_HEIGHT,
+    CATEGORY_WIDTH,
+    category_tile,
+    search_field,
+    section_header,
+)
 from iptv_core.models import LiveChannel
 
 ROW_HEIGHT = 64
@@ -34,9 +41,7 @@ def _logo(channel: LiveChannel) -> ft.Control:
     )
 
 
-def _own_icon(category_id: str) -> ft.Control | None:
-    icons = {FAVOURITES: ft.Icons.STAR, RECENT: ft.Icons.HISTORY}
-    return ft.Icon(icons[category_id], size=18) if category_id in icons else None
+OWN_ICONS = {FAVOURITES: ft.Icons.STAR, RECENT: ft.Icons.HISTORY}
 
 
 class LiveView(ft.Container):
@@ -60,37 +65,29 @@ class LiveView(ft.Container):
         self.start_category = start_category
         self._search_task: asyncio.Task[None] | None = None
 
-        self.categories = ft.ListView(item_extent=48, expand=True)
+        self.categories = ft.ListView(item_extent=CATEGORY_HEIGHT, expand=True)
         self.channels = ft.ListView(item_extent=ROW_HEIGHT, expand=True)
         self.message = ft.Text(color=ft.Colors.ON_SURFACE_VARIANT)
         self.progress = ft.ProgressBar(visible=False)
-        self.search_box = ft.TextField(
-            hint_text="Search channels",
-            prefix_icon=ft.Icons.SEARCH,
-            dense=True,
-            expand=True,
-            on_change=self._on_search_change,
-        )
+        self.search_box = search_field("Search channels", self._on_search_change)
 
         async def sign_out(_: ft.Event[ft.IconButton]) -> None:
             await on_sign_out()
 
-        header = ft.Row(
+        header = section_header(
+            "Live TV",
+            self.search_box,
             [
-                ft.Text("Live TV", theme_style=ft.TextThemeStyle.HEADLINE_LARGE),
-                self.search_box,
                 ft.IconButton(ft.Icons.REFRESH, tooltip="Update channels", on_click=self._refresh),
                 ft.IconButton(
                     ft.Icons.EVENT_NOTE, tooltip="TV guide source", on_click=self._guide_clicked
                 ),
                 ft.IconButton(ft.Icons.LOGOUT, tooltip="Sign out", on_click=sign_out),
             ],
-            spacing=metrics().gap,
         )
         body = ft.Row(
             [
-                ft.Container(self.categories, width=280),
-                ft.VerticalDivider(width=1),
+                ft.Container(self.categories, width=CATEGORY_WIDTH),
                 ft.Column([self.message, self.channels], expand=True),
             ],
             expand=True,
@@ -128,12 +125,11 @@ class LiveView(ft.Container):
             first = self.start_category if self.start_category in ids else cats[0].category_id
             await self._open(first)
         self.categories.controls = [
-            ft.ListTile(
-                leading=_own_icon(c.category_id),
-                title=ft.Text(c.category_name, no_wrap=True),
-                dense=True,
-                selected=c.category_id == self.browser.category_id,
-                on_click=self._category_clicked(c.category_id),
+            category_tile(
+                c.category_name,
+                c.category_id == self.browser.category_id,
+                self._category_clicked(c.category_id),
+                OWN_ICONS.get(c.category_id),
             )
             for c in self.browser.sidebar()
         ]
