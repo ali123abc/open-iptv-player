@@ -17,7 +17,7 @@ SERVER = "http://xtream.example.invalid:8080"
 
 
 def load(name: str) -> Any:
-    return json.loads((FIXTURES / f"{name}.json").read_text())
+    return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture
