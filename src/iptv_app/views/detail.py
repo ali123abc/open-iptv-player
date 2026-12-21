@@ -16,21 +16,64 @@ Back = Callable[[], Awaitable[None]]
 Star = Callable[[], Awaitable[bool]]  # toggles; returns whether it is a favourite now
 
 
+POSTER_WIDTH, POSTER_HEIGHT = 240, 360
+BACKDROP_HEIGHT = 480
+TEXT_WIDTH = 720
+LONG_TITLE = 28  # characters: longer names get a smaller style
+
+
 def _poster(src: str | None) -> ft.Control:
     placeholder = ft.Container(
-        ft.Icon(ft.Icons.MOVIE, size=64, color=ft.Colors.ON_SURFACE_VARIANT),
-        width=220,
-        height=330,
-        bgcolor=ft.Colors.SURFACE_CONTAINER,
+        ft.Icon(ft.Icons.MOVIE_OUTLINED, size=64, color=ft.Colors.ON_SURFACE_VARIANT),
+        bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
         alignment=ft.Alignment.CENTER,
     )
-    if not src:
-        return placeholder
-    return ft.Image(src=src, width=220, height=330, fit=ft.BoxFit.COVER, error_content=placeholder)
+    return ft.Container(
+        ft.Image(src=src, fit=ft.BoxFit.COVER, error_content=placeholder) if src else placeholder,
+        width=POSTER_WIDTH,
+        height=POSTER_HEIGHT,
+        border_radius=metrics().radius,
+        clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+    )
+
+
+def _backdrop(src: str, shade: float) -> ft.Control:
+    """Wide artwork that fades from ``shade`` (0 to 1) into the page colour."""
+    top = ft.Colors.with_opacity(shade, ft.Colors.SURFACE)
+    return ft.Stack(
+        [
+            ft.Image(
+                src=src,
+                fit=ft.BoxFit.COVER,
+                left=0,
+                right=0,
+                top=0,
+                bottom=0,
+                error_content=ft.Container(),
+            ),
+            ft.Container(
+                gradient=ft.LinearGradient(
+                    colors=[top, ft.Colors.SURFACE],
+                    begin=ft.Alignment.TOP_CENTER,
+                    end=ft.Alignment.BOTTOM_CENTER,
+                ),
+                left=0,
+                right=0,
+                top=0,
+                bottom=-1,  # no hairline of artwork along the edge
+            ),
+        ],
+    )
 
 
 class _DetailView(ft.Container):
-    """Shared layout: back button and title on top, poster left, text and actions right."""
+    """Shared layout: back and star on top, poster left, title, facts and actions right.
+
+    ``list_below`` is for series: the text starts at the top and leaves the rest of the
+    height to the episodes. A movie sits at the bottom, under its artwork.
+    """
+
+    list_below = False
 
     def __init__(self, title: str, on_back: Back) -> None:
         async def back(_: ft.Event[ft.IconButton]) -> None:
@@ -39,56 +82,96 @@ class _DetailView(ft.Container):
         async def star(_: ft.Event[ft.IconButton]) -> None:
             await self.toggle_star()
 
+        self.backdrop = ft.Container(left=0, right=0, top=0, height=BACKDROP_HEIGHT, visible=False)
         self.poster = ft.Container(_poster(None))
-        self.facts = ft.Text(color=ft.Colors.ON_SURFACE_VARIANT)
-        self.plot = ft.Text(selectable=True)
+        self.facts = ft.Text(
+            theme_style=ft.TextThemeStyle.BODY_LARGE, color=ft.Colors.ON_SURFACE_VARIANT
+        )
+        self.plot = ft.Text(
+            theme_style=ft.TextThemeStyle.BODY_LARGE,
+            # Selectable text always takes up max_lines, so a series plot isn't selectable.
+            selectable=not self.list_below,
+            max_lines=4 if self.list_below else None,
+            overflow=ft.TextOverflow.ELLIPSIS if self.list_below else None,
+        )
         self.message = ft.Text(color=ft.Colors.TERTIARY, visible=False)
-        self.actions = ft.Column(expand=True, scroll=ft.ScrollMode.AUTO)
+        self.actions = ft.Column(expand=self.list_below, spacing=metrics().gap)
         self.loading = ft.ProgressBar()
         self.on_star: Star | None = None
-        self.star = ft.IconButton(visible=False, on_click=star)
+        self.star = ft.IconButton(visible=False, on_click=star, bgcolor=ft.Colors.SURFACE_CONTAINER)
+        styles = ft.TextThemeStyle
+        self.name = ft.Text(
+            title,
+            theme_style=styles.HEADLINE_LARGE if len(title) > LONG_TITLE else styles.DISPLAY_LARGE,
+            max_lines=2,
+            overflow=ft.TextOverflow.ELLIPSIS,
+            tooltip=title,
+        )
         header = ft.Row(
             [
-                ft.IconButton(ft.Icons.ARROW_BACK, tooltip="Back", on_click=back),
-                ft.Text(
-                    title,
-                    theme_style=ft.TextThemeStyle.HEADLINE_LARGE,
-                    max_lines=2,
-                    overflow=ft.TextOverflow.ELLIPSIS,
-                    tooltip=title,
-                    expand=True,
+                ft.IconButton(
+                    ft.Icons.ARROW_BACK,
+                    tooltip="Back",
+                    on_click=back,
+                    bgcolor=ft.Colors.SURFACE_CONTAINER,
                 ),
                 self.star,
-            ]
+            ],
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
         )
         text = ft.Column(
-            [self.facts, self.plot, self.message, self.actions], expand=True, spacing=metrics().gap
+            [
+                self.name,
+                self.facts,
+                ft.Container(self.plot, max_width=TEXT_WIDTH),
+                self.message,
+                self.actions,
+            ],
+            expand=True,
+            alignment=ft.MainAxisAlignment.START if self.list_below else ft.MainAxisAlignment.END,
+            scroll=None if self.list_below else ft.ScrollMode.AUTO,
+            spacing=metrics().gap,
+        )
+        page = ft.Column(
+            [
+                header,
+                self.loading,
+                ft.Row(
+                    [self.poster, text],
+                    expand=True,
+                    spacing=metrics().gap_large * 2,
+                    vertical_alignment=ft.CrossAxisAlignment.START
+                    if self.list_below
+                    else ft.CrossAxisAlignment.END,
+                ),
+            ],
+            expand=True,
+            spacing=metrics().gap_large,
         )
         super().__init__(
-            content=ft.Column(
-                [
-                    header,
-                    self.loading,
-                    ft.Row(
-                        [self.poster, text],
-                        expand=True,
-                        spacing=metrics().gap_large,
-                        vertical_alignment=ft.CrossAxisAlignment.START,
-                    ),
-                ],
-                expand=True,
+            content=ft.Stack(
+                [self.backdrop, ft.Container(page, padding=metrics().margin)], expand=True
             ),
-            padding=metrics().margin,
             expand=True,
         )
 
     def _show(
-        self, poster: str | None, facts: list[str], plot: str | None, error: str | None
+        self,
+        poster: str | None,
+        backdrop: str | None,
+        facts: list[str],
+        plot: str | None,
+        error: str | None,
     ) -> None:
         self.loading.visible = False
         self.poster.content = _poster(poster)
+        shade = 0.75 if self.list_below else 0.1  # darker where text sits on the artwork
+        self.backdrop.content = _backdrop(backdrop, shade) if backdrop else None
+        self.backdrop.visible = bool(backdrop)
         self.facts.value = "  ·  ".join(facts)
+        self.facts.visible = bool(facts)
         self.plot.value = plot or ""
+        self.plot.visible = bool(plot)
         self.message.value = error or ""
         self.message.visible = bool(error)
 
@@ -120,7 +203,7 @@ class MovieDetailView(_DetailView):
 
         # Disabled until the details load, so Play uses the detail's container.
         self.play_button = ft.FilledButton(
-            "Play", icon=ft.Icons.PLAY_ARROW, on_click=play, disabled=True
+            "Play", icon=ft.Icons.PLAY_ARROW, on_click=play, disabled=True, height=48
         )
         self.actions.controls = [self.play_button]
 
@@ -130,32 +213,39 @@ class MovieDetailView(_DetailView):
     async def start(self) -> None:
         await self.detail.load()
         d, info = self.detail, self.detail.info
-        self._show(d.poster, d.facts, info.plot if info else None, d.error)
+        self._show(d.poster, d.backdrop, d.facts, info.plot if info else None, d.error)
         cast = info.cast if info else None
         director = info.director if info else None
-        extra = [ft.Text(f"Cast: {cast}", theme_style=ft.TextThemeStyle.BODY_SMALL)] if cast else []
-        extra += (
-            [ft.Text(f"Director: {director}", theme_style=ft.TextThemeStyle.BODY_SMALL)]
-            if director
-            else []
-        )
-        self.actions.controls = [self.play_button, *extra]
+        people = [f"Cast: {cast}"] if cast else []
+        people += [f"Director: {director}"] if director else []
+        self.actions.controls = [
+            self.play_button,
+            *(ft.Text(line, color=ft.Colors.ON_SURFACE_VARIANT) for line in people),
+        ]
         self.play_button.disabled = False  # playable even when the details failed
         self._redraw()
 
 
 class SeriesDetailView(_DetailView):
+    list_below = True
+
     def __init__(self, detail: SeriesDetail, on_play: Play, on_back: Back) -> None:
         super().__init__(detail.series.name, on_back)
         self.detail = detail
         self.on_play = on_play
-        self.seasons = ft.Dropdown(label="Season", width=220, on_select=self._season_chosen)
+        self.seasons = ft.Dropdown(
+            label="Season",
+            width=220,
+            border_radius=metrics().radius,
+            border_color=ft.Colors.OUTLINE,
+            on_select=self._season_chosen,
+        )
         self.episodes = ft.ListView(expand=True)
 
     async def start(self) -> None:
         await self.detail.load()
         d = self.detail
-        self._show(d.poster, d.facts, d.plot, d.error)
+        self._show(d.poster, d.backdrop, d.facts, d.plot, d.error)
         self.seasons.options = [
             ft.DropdownOption(key=str(n), text=d.season_label(n)) for n in d.seasons
         ]
@@ -177,7 +267,14 @@ class SeriesDetailView(_DetailView):
         length = format_duration(episode.duration_secs)
         return ft.ListTile(
             leading=ft.Icon(ft.Icons.PLAY_CIRCLE_OUTLINE),
-            title=ft.Text(d.episode_label(episode)),
+            title=ft.Text(
+                d.episode_label(episode),
+                theme_style=ft.TextThemeStyle.TITLE_MEDIUM,
+                no_wrap=True,
+                overflow=ft.TextOverflow.ELLIPSIS,
+            ),
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
+            margin=ft.Margin.only(bottom=metrics().gap_small),
             subtitle=ft.Text(length) if length else None,
             on_click=play,
         )

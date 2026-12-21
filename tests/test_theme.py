@@ -97,7 +97,8 @@ def test_only_the_theme_module_names_colours() -> None:
         if path.name == "theme.py":
             continue
         source = path.read_text(encoding="utf-8")
-        literals = set(re.findall(r"\bColors\.(\w+)", source)) - ROLES - {"TRANSPARENT"}
+        literals = set(re.findall(r"\bColors\.(\w+)", source))
+        literals -= ROLES | {"TRANSPARENT", "with_opacity"}
         literals |= set(re.findall(r"#[0-9A-Fa-f]{3,8}\b", source))
         literals |= set(re.findall(r"color=[\"'](\w+)", source))
         assert not literals, f"{path.name} uses {sorted(literals)}; use a colour role"
