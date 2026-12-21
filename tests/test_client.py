@@ -6,7 +6,7 @@ import respx
 
 from conftest import load
 from iptv_core import AuthError, XtreamClient, XtreamError
-from iptv_core.models import Movie, MovieInfo
+from iptv_core.models import Movie, MovieInfo, SeriesInfo
 
 
 async def test_account_info_parses_string_numbers(
@@ -171,3 +171,62 @@ def test_container_extension_is_url_safe(raw: object, expected: str) -> None:
 def test_movie_info_backdrop_shapes(raw: object, expected: str | None) -> None:
     info = MovieInfo.model_validate({"info": {"backdrop_path": raw}, "movie_data": {}})
     assert info.backdrop == expected
+
+
+async def test_series_info_groups_episodes_by_season(
+    client: XtreamClient, api: respx.MockRouter
+) -> None:
+    api.get("/player_api.php", params={"action": "get_series_info", "series_id": "701"}).respond(
+        json=load("series_info")
+    )
+    info = await client.series_info(701)
+    assert info.name == "Demo Drama Series"
+    assert info.rating == 8.1
+    assert info.backdrop == "http://img.example.invalid/backdrops/701.jpg"
+    assert info.director is None
+    assert [s.season_number for s in info.seasons] == [1, 2]
+    assert info.seasons[0].episode_count == 2 and info.seasons[1].cover is None
+    assert info.season_numbers == [1, 2]
+    pilot, middle = info.episodes_in(1)
+    assert (pilot.id, pilot.episode_num, pilot.title) == (9001, 1, "S1E1 Pilot")
+    assert pilot.container_extension == "mp4"
+    assert pilot.duration_secs == 2640 and pilot.plot == "The start."
+    assert middle.duration_secs is None and middle.image is None
+    (s2e1,) = info.episodes_in(2)
+    assert (s2e1.season, s2e1.container_extension, s2e1.duration_secs) == (2, "mkv", 2700)
+    assert s2e1.plot is None
+    assert info.episodes_in(3) == []
+    assert client.episode_url(s2e1.id, s2e1.container_extension).endswith(
+        "/series/demo_user/demo_pass/9003.mkv"
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        [],
+        {"info": [], "seasons": [], "episodes": []},
+        {"info": {}, "seasons": None, "episodes": None},
+    ],
+)
+def test_series_info_empty_shapes(body: object) -> None:
+    info = SeriesInfo.model_validate(body)
+    assert info.name is None and info.seasons == [] and info.episodes == {}
+    assert info.season_numbers == []
+
+
+def test_series_info_episodes_as_list_of_seasons() -> None:
+    body = {
+        "info": {"name": "Listed"},
+        "episodes": [
+            [{"id": "1", "season": "1", "episode_num": "1"}],
+            [
+                {"id": "2", "season": 2, "episode_num": 1},
+                {"id": "3", "season": 2, "episode_num": 2},
+            ],
+        ],
+    }
+    info = SeriesInfo.model_validate(body)
+    assert info.season_numbers == [1, 2]
+    assert [e.id for e in info.episodes_in(2)] == [2, 3]
+    assert info.seasons == []

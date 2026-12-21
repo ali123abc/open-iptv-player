@@ -151,3 +151,99 @@ class MovieInfo(XtreamModel):
         if movie.get("container_extension") is not None:
             flat["container_extension"] = movie["container_extension"]
         return flat
+
+
+class Episode(XtreamModel):
+    id: int
+    title: OptStr = None
+    season: OptInt = None
+    episode_num: OptInt = None
+    container_extension: Extension = "mp4"
+    duration_secs: OptInt = None
+    plot: OptStr = None
+    image: OptStr = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _lift_info(cls, data: Any) -> Any:
+        """Duration, plot and still image sit in a nested ``info`` object (or ``[]``)."""
+        if not isinstance(data, dict):
+            return data
+        info = _dict_or_empty(data.get("info"))
+        return {
+            **data,
+            "duration_secs": info.get("duration_secs"),
+            "plot": info.get("plot"),
+            "image": info.get("movie_image"),
+        }
+
+
+class Season(XtreamModel):
+    season_number: int
+    name: OptStr = None
+    episode_count: OptInt = None
+    cover: OptStr = None
+    overview: OptStr = None
+    air_date: OptStr = None
+
+
+def _episodes_by_season(value: Any) -> Any:
+    """Episodes come as ``{"1": [...]}``, as a list of per-season lists, or as ``[]``."""
+    if isinstance(value, dict):
+        return value
+    grouped: dict[Any, list[Any]] = {}
+    if isinstance(value, list):
+        rows = [r for item in value for r in (item if isinstance(item, list) else [item])]
+        for row in rows:
+            if isinstance(row, dict):
+                grouped.setdefault(row.get("season") or 0, []).append(row)
+    return grouped
+
+
+class SeriesInfo(XtreamModel):
+    """A series' detail page from ``get_series_info``: info, seasons and episodes."""
+
+    name: OptStr = None
+    plot: OptStr = None
+    cast: OptStr = None
+    director: OptStr = None
+    genre: OptStr = None
+    release_date: OptStr = None
+    rating: OptFloat = None
+    cover: OptStr = None
+    backdrop: Annotated[str | None, BeforeValidator(_first_or_none)] = None
+    seasons: list[Season] = []
+    episodes: Annotated[dict[int, list[Episode]], BeforeValidator(_episodes_by_season)] = {}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _flatten(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return {}  # unknown ids can come back as []
+        info = _dict_or_empty(data.get("info"))
+        seasons = data.get("seasons")
+        return {
+            "name": info.get("name"),
+            "plot": info.get("plot"),
+            "cast": info.get("cast"),
+            "director": info.get("director"),
+            "genre": info.get("genre"),
+            "release_date": info.get("releaseDate") or info.get("release_date"),
+            "rating": info.get("rating"),
+            "cover": info.get("cover"),
+            "backdrop": info.get("backdrop_path"),
+            "seasons": [s for s in seasons if isinstance(s, dict)]
+            if isinstance(seasons, list)
+            else [],
+            "episodes": data.get("episodes"),
+        }
+
+    @property
+    def season_numbers(self) -> list[int]:
+        """Seasons that actually have episodes, in order (the seasons list can be empty)."""
+        return sorted(n for n, eps in self.episodes.items() if eps)
+
+    def episodes_in(self, season: int) -> list[Episode]:
+        """One season's episodes in episode order."""
+        eps = self.episodes.get(season, [])
+        return sorted(eps, key=lambda e: (e.episode_num is None, e.episode_num or 0))
