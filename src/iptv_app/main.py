@@ -18,7 +18,7 @@ from iptv_app.views.player import PlayerView
 from iptv_app.views.sign_in import sign_in_view
 from iptv_app.views.vod import VodView
 from iptv_app.vod_browser import VodBrowser, VodKind
-from iptv_core import Credentials, XtreamClient
+from iptv_core import Credentials, XtreamClient, favourites
 from iptv_core.cache import Catalogue, default_path
 from iptv_core.filters import CatalogueFilter
 from iptv_core.models import LiveChannel, Movie, Series
@@ -39,6 +39,7 @@ class App:
         self.settings: Settings = load_settings()
         self.client: XtreamClient | None = None
         self.catalogue: Catalogue | None = None
+        self.favourites: favourites.Favourites | None = None
         self.live_view: LiveView | None = None
         self.sections: list[ft.Control] = []
         self.section = ft.Container(expand=True)
@@ -63,8 +64,11 @@ class App:
     async def show_home(self, creds: Credentials) -> None:
         self.client = XtreamClient(creds)
         self.catalogue = await asyncio.to_thread(Catalogue, default_path(creds))
+        self.favourites = await asyncio.to_thread(
+            favourites.Favourites, favourites.default_path(creds)
+        )
         view = LiveView(
-            LiveBrowser(self.catalogue, self.client),
+            LiveBrowser(self.catalogue, self.client, favourites=self.favourites),
             on_play=self.play_channel,
             on_category_opened=self.category_remembered("live"),
             on_sign_out=self.sign_out,
@@ -174,7 +178,9 @@ class App:
             await self.client.aclose()
         if self.catalogue:
             self.catalogue.close()
-        self.client = self.catalogue = None
+        if self.favourites:
+            self.favourites.close()
+        self.client = self.catalogue = self.favourites = None
 
     async def signed_in(self, creds: Credentials) -> None:
         try:

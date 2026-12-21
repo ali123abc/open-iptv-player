@@ -7,11 +7,13 @@ from collections.abc import Awaitable, Callable
 
 import flet as ft
 
-from iptv_app.live_browser import LiveBrowser
+from iptv_app.live_browser import FAVOURITES, LiveBrowser
 from iptv_core.models import LiveChannel
 
 ROW_HEIGHT = 56
 SEARCH_DELAY = 0.25  # seconds of quiet typing before searching
+NO_MATCH = "No channels match."
+NO_FAVOURITES = "No favourites yet. Click the star next to a channel to add it here."
 
 
 def _logo(channel: LiveChannel) -> ft.Control:
@@ -103,17 +105,18 @@ class LiveView(ft.Container):
     async def _show_categories(self) -> None:
         cats = self.browser.categories
         if self.browser.category_id is None and cats:
-            ids = {c.category_id for c in cats}
+            ids = {c.category_id for c in self.browser.sidebar()}
             first = self.start_category if self.start_category in ids else cats[0].category_id
             await self._open(first)
         self.categories.controls = [
             ft.ListTile(
+                leading=ft.Icon(ft.Icons.STAR, size=18) if c.category_id == FAVOURITES else None,
                 title=ft.Text(c.category_name, no_wrap=True),
                 dense=True,
                 selected=c.category_id == self.browser.category_id,
                 on_click=self._category_clicked(c.category_id),
             )
-            for c in cats
+            for c in self.browser.sidebar()
         ]
         if not cats and not self.message.value:
             self.message.value = "This account has no live channels."
@@ -127,7 +130,7 @@ class LiveView(ft.Container):
         async def handler(_: ft.Event[ft.ListTile]) -> None:
             self.search_box.value = ""
             await self._open(category_id)
-            for tile, cat in zip(self.categories.controls, self.browser.categories, strict=True):
+            for tile, cat in zip(self.categories.controls, self.browser.sidebar(), strict=True):
                 if isinstance(tile, ft.ListTile):
                     tile.selected = cat.category_id == category_id
             self.update()
@@ -144,16 +147,39 @@ class LiveView(ft.Container):
         if self.browser.has_more:
             rows.append(ft.TextButton("Show more", on_click=self._more))
         self.channels.controls = rows
+        hints = (NO_MATCH, NO_FAVOURITES)
         if self.search_box.value and not self.browser.channels:
-            self.message.value = "No channels match."
-        elif self.message.value == "No channels match.":
+            self.message.value = NO_MATCH
+        elif self.browser.category_id == FAVOURITES and not self.browser.channels:
+            self.message.value = NO_FAVOURITES
+        elif self.message.value in hints:
             self.message.value = ""
 
     def _channel_row(self, channel: LiveChannel) -> ft.Control:
         async def play(_: ft.Event[ft.ListTile]) -> None:
             await self.on_play(channel)
 
-        return ft.ListTile(leading=_logo(channel), title=ft.Text(channel.name), on_click=play)
+        trailing = None
+        if self.browser.favourites is not None:
+            starred = channel.stream_id in self.browser.favourite_ids
+            trailing = ft.IconButton(
+                ft.Icons.STAR if starred else ft.Icons.STAR_BORDER,
+                tooltip="Remove from favourites" if starred else "Add to favourites",
+                on_click=self._star_clicked(channel),
+            )
+        return ft.ListTile(
+            leading=_logo(channel), title=ft.Text(channel.name), trailing=trailing, on_click=play
+        )
+
+    def _star_clicked(
+        self, channel: LiveChannel
+    ) -> Callable[[ft.Event[ft.IconButton]], Awaitable[None]]:
+        async def handler(_: ft.Event[ft.IconButton]) -> None:
+            await self.browser.toggle_favourite(channel)
+            self._show_channels()
+            self.update()
+
+        return handler
 
     async def _more(self, _: ft.Event[ft.TextButton]) -> None:
         await self.browser.load_more()
