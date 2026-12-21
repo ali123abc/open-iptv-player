@@ -21,21 +21,39 @@ from iptv_app.vod_browser import NOUN, VodBrowser
 from iptv_core.models import Movie, Series
 
 SEARCH_DELAY = 0.25  # seconds of quiet typing before searching
-POSTER_WIDTH = 150
+TILE_WIDTH = 204  # at most; the grid fits as many as it can
+TILE_RATIO = 0.6  # width / height: a 2:3 poster, its title and the padding
 
 
 def _poster(item: Movie | Series) -> ft.Control:
+    """Artwork cropped to 2:3, or a card with the title when there is none."""
     src = item.stream_icon if isinstance(item, Movie) else item.cover
-    icon = ft.Icons.MOVIE if isinstance(item, Movie) else ft.Icons.TV
+    icon = ft.Icons.MOVIE_OUTLINED if isinstance(item, Movie) else ft.Icons.TV
     placeholder = ft.Container(
-        ft.Icon(icon, size=48, color=ft.Colors.ON_SURFACE_VARIANT),
+        ft.Column(
+            [
+                ft.Icon(icon, size=32, color=ft.Colors.ON_SURFACE_VARIANT),
+                ft.Text(
+                    item.name,
+                    theme_style=ft.TextThemeStyle.TITLE_SMALL,
+                    text_align=ft.TextAlign.CENTER,
+                    max_lines=4,
+                    overflow=ft.TextOverflow.ELLIPSIS,
+                ),
+            ],
+            alignment=ft.MainAxisAlignment.CENTER,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
         alignment=ft.Alignment.CENTER,
-        bgcolor=ft.Colors.SURFACE_CONTAINER,
-        expand=True,
+        bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+        padding=metrics().gap_small,
     )
-    if not src:
-        return placeholder
-    return ft.Image(src=src, fit=ft.BoxFit.COVER, expand=True, error_content=placeholder)
+    return ft.Container(
+        ft.Image(src=src, fit=ft.BoxFit.COVER, error_content=placeholder) if src else placeholder,
+        aspect_ratio=2 / 3,
+        border_radius=metrics().radius_small,
+        clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+    )
 
 
 class VodView(ft.Container):
@@ -57,10 +75,10 @@ class VodView(ft.Container):
 
         self.categories = ft.ListView(item_extent=CATEGORY_HEIGHT, expand=True)
         self.grid = ft.GridView(
-            max_extent=POSTER_WIDTH + 20,
-            child_aspect_ratio=0.62,
-            spacing=metrics().gap,
-            run_spacing=metrics().gap,
+            max_extent=TILE_WIDTH,
+            child_aspect_ratio=TILE_RATIO,
+            spacing=metrics().gap_small,
+            run_spacing=metrics().gap_small,
             expand=True,
         )
         self.message = ft.Text(color=ft.Colors.ON_SURFACE_VARIANT)
@@ -204,13 +222,19 @@ class VodView(ft.Container):
             ft.Column(
                 [
                     _poster(item),
-                    ft.Text(item.name, max_lines=2, theme_style=ft.TextThemeStyle.BODY_SMALL),
+                    ft.Text(
+                        item.name,
+                        theme_style=ft.TextThemeStyle.TITLE_SMALL,
+                        no_wrap=True,
+                        overflow=ft.TextOverflow.ELLIPSIS,
+                    ),
                 ],
-                spacing=metrics().gap_tiny,
+                spacing=metrics().gap_small,
             ),
             on_click=open_item,
-            ink=True,
-            border_radius=metrics().radius_small,
+            ink=True,  # the highlight for hover and keyboard focus shows around the poster
+            padding=metrics().gap_small,
+            border_radius=metrics().radius,
             tooltip=item.name,
         )
 

@@ -5,11 +5,13 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from pathlib import Path
+from typing import cast
 
+import flet as ft
 import pytest
 
 from iptv_app.live_browser import FAVOURITES
-from iptv_app.views.vod import VodView
+from iptv_app.views.vod import VodView, _poster
 from iptv_app.vod_browser import VodBrowser
 from iptv_core import XtreamClient
 from iptv_core.cache import Catalogue
@@ -51,6 +53,23 @@ async def test_view_renders_saved_list_off_screen(cat: Catalogue, client: Xtream
     assert len(view.categories.controls) == 1
     assert view.hidden.value.startswith("1 other-language")
     assert len(view.grid.controls) == 2
+    opened: list[object] = []
+
+    async def on_open(item: object) -> None:
+        opened.append(item)
+
+    view.on_open = on_open  # type: ignore[assignment]
+    tile = cast(ft.Container, view.grid.controls[1])
+    await tile.on_click(None)  # type: ignore[arg-type, func-returns-value, misc]
+    assert opened == [view.browser.items[1]]
+    bare, with_art = (_poster(m) for m in movies)
+    for poster in (bare, with_art):
+        assert isinstance(poster, ft.Container) and poster.aspect_ratio == pytest.approx(2 / 3)
+    assert isinstance(with_art, ft.Container) and isinstance(with_art.content, ft.Image)
+    fallback = with_art.content.error_content  # shown when the artwork doesn't load
+    for card, name in ((cast(ft.Container, bare).content, "Demo Heist"), (fallback, "Demo Poster")):
+        title = cast(ft.Column, cast(ft.Container, card).content).controls[1]
+        assert isinstance(title, ft.Text) and title.value == name
 
 
 async def test_start_shows_saved_list_then_syncs_once(cat: Catalogue, client: XtreamClient) -> None:
