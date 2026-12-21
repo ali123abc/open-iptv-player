@@ -83,3 +83,11 @@ def test_matcher_uses_names_ids_and_overrides() -> None:
     assert m.match("Demo Movies") == "demo-movies"  # matched by id alone
     assert m.match("Unknown Channel") is None
     assert len(channels) == 4  # the channel without an id is skipped
+
+
+def test_whole_name_wins_over_stripped_prefix() -> None:
+    m = epg.ChannelMatcher(
+        [GuideChannel("cnn-live", ("CNN Live",)), GuideChannel("live", ("Live",))]
+    )
+    assert m.match("CNN: Live") == "cnn-live"
+    assert m.match("UK: Live") == "live"
