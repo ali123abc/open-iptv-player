@@ -12,8 +12,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
+from iptv_app.live_browser import FAVOURITES
 from iptv_core import AuthError, XtreamClient, XtreamError
 from iptv_core.cache import Catalogue, Item
+from iptv_core.favourites import Favourites
 from iptv_core.filters import CatalogueFilter
 from iptv_core.models import Category, Movie, Series
 from iptv_core.redact import redact
@@ -37,12 +39,37 @@ class VodBrowser:
     category_id: str | None = None
     items: list[Movie | Series] = field(default_factory=list)
     has_more: bool = False
+    favourites: Favourites | None = None
+    favourite_ids: set[int] = field(default_factory=set)
+    searching: bool = False
     _offset: int = 0
 
     async def load_categories(self) -> None:
         every = await self.catalogue.categories(self.kind)
         self.categories = self.language.filter_categories(every)
         self.hidden_categories = len(every) - len(self.categories)
+        if self.favourites:
+            self.favourite_ids = await self.favourites.ids(self.kind)
+
+    def sidebar(self) -> list[Category]:
+        """The categories to list: Favourites first (when kept), then the provider's."""
+        if self.favourites is None:
+            return self.categories
+        return [Category(category_id=FAVOURITES, category_name="Favourites"), *self.categories]
+
+    def is_favourite(self, item: Movie | Series) -> bool:
+        return _id(item) in self.favourite_ids
+
+    async def toggle_favourite(self, item: Movie | Series) -> bool:
+        """Star or unstar ``item``; returns whether it is a favourite now."""
+        if self.favourites is None:
+            return False
+        starred = await self.favourites.toggle(item)
+        if starred:
+            self.favourite_ids.add(_id(item))
+        else:
+            self.favourite_ids.discard(_id(item))
+        return starred
 
     async def refresh_if_stale(self, force: bool = False) -> str | None:
         """Sync this kind when the cache is old. Returns an error message, if any.
@@ -68,12 +95,20 @@ class VodBrowser:
 
     async def open_category(self, category_id: str) -> None:
         self.category_id = category_id
+        self.searching = False
         self.items = []
         self._offset = 0
         await self.load_more()
 
     async def load_more(self) -> None:
         if self.category_id is None:
+            return
+        if self.category_id == FAVOURITES:
+            # The user's own picks: shown whatever the language filter says.
+            if self.favourites and not self.items:
+                saved = await self.favourites.items(self.kind)
+                self.items = [i for i in saved if isinstance(i, Movie | Series)]
+            self.has_more = False
             return
         page = await self.catalogue.items_in_category(
             self.kind, self.category_id, limit=PAGE_SIZE + 1, offset=self._offset
@@ -94,6 +129,7 @@ class VodBrowser:
         # Over-fetch while filtering, so hidden matches don't leave the list short.
         limit = SEARCH_LIMIT * (3 if self.language.enabled else 1)
         hits = await self.catalogue.search(text, kinds=[self.kind], limit=limit)
+        self.searching = True
         allowed = {c.category_id for c in self.categories}
         self.items = [
             i
@@ -108,3 +144,7 @@ class VodBrowser:
             for i in items
             if isinstance(i, Movie | Series) and self.language.title_allowed(i.name)
         ]
+
+
+def _id(item: Movie | Series) -> int:
+    return item.stream_id if isinstance(item, Movie) else item.series_id

@@ -8,10 +8,12 @@ from pathlib import Path
 
 import pytest
 
+from iptv_app.live_browser import FAVOURITES
 from iptv_app.views.vod import VodView
 from iptv_app.vod_browser import VodBrowser
 from iptv_core import XtreamClient
 from iptv_core.cache import Catalogue
+from iptv_core.favourites import Favourites
 from iptv_core.filters import CatalogueFilter
 from iptv_core.models import Category, Movie
 
@@ -81,3 +83,24 @@ async def test_close_cancels_background_sync(cat: Catalogue, client: XtreamClien
     assert view._sync_task is not None
     with pytest.raises(asyncio.CancelledError):
         await view._sync_task
+
+
+async def test_favourites_list_and_hint(
+    cat: Catalogue, client: XtreamClient, tmp_path: Path
+) -> None:
+    film = Movie(stream_id=1, name="Demo Heist", category_id="1")
+    await cat.store("movie", [Category(category_id="1", category_name="Action")], {"1": [film]})
+    favs = Favourites(tmp_path / "library.sqlite3")
+    try:
+        browser = VodBrowser(cat, client, "movie", CatalogueFilter(), favourites=favs)
+        view = VodView(browser, on_open=_noop, on_category_opened=_noop, start_category=FAVOURITES)
+        await browser.load_categories()
+        await view._show_categories()
+        assert browser.category_id == FAVOURITES
+        assert len(view.categories.controls) == 2
+        assert view.message.value.startswith("No favourite movies yet")
+        await browser.toggle_favourite(film)  # as the detail page's star does
+        await view.favourites_changed()
+        assert len(view.grid.controls) == 1 and view.message.value == ""
+    finally:
+        favs.close()

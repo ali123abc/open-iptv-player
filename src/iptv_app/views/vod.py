@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 
 import flet as ft
 
+from iptv_app.live_browser import FAVOURITES
 from iptv_app.vod_browser import NOUN, VodBrowser
 from iptv_core.models import Movie, Series
 
@@ -128,17 +129,18 @@ class VodView(ft.Container):
     async def _show_categories(self) -> None:
         cats = self.browser.categories
         if self.browser.category_id is None and cats:
-            ids = {c.category_id for c in cats}
+            ids = {c.category_id for c in self.browser.sidebar()}
             first = self.start_category if self.start_category in ids else cats[0].category_id
             await self._open(first)
         self.categories.controls = [
             ft.ListTile(
+                leading=ft.Icon(ft.Icons.STAR, size=18) if c.category_id == FAVOURITES else None,
                 title=ft.Text(c.category_name, no_wrap=True),
                 dense=True,
                 selected=c.category_id == self.browser.category_id,
                 on_click=self._category_clicked(c.category_id),
             )
-            for c in cats
+            for c in self.browser.sidebar()
         ]
         n = self.browser.hidden_categories
         self.hidden.value = f"{n} other-language categories hidden (Settings)" if n else ""
@@ -161,7 +163,7 @@ class VodView(ft.Container):
                 self._search_task.cancel()
             self.search_box.value = ""
             await self._open(category_id)
-            for tile, cat in zip(self.categories.controls, self.browser.categories, strict=True):
+            for tile, cat in zip(self.categories.controls, self.browser.sidebar(), strict=True):
                 if isinstance(tile, ft.ListTile):
                     tile.selected = cat.category_id == category_id
             self._redraw()
@@ -179,10 +181,19 @@ class VodView(ft.Container):
             tiles.append(ft.TextButton("Show more", on_click=self._more))
         self.grid.controls = tiles
         none = f"No {self.noun} match."
+        empty = f"No favourite {self.noun} yet. Open one and click its star to add it here."
         if self.search_box.value and not self.browser.items:
             self.message.value = none
-        elif self.message.value == none:
+        elif self.browser.category_id == FAVOURITES and not self.browser.items:
+            self.message.value = empty
+        elif self.message.value in (none, empty):
             self.message.value = ""
+
+    async def favourites_changed(self) -> None:
+        """Redraw an open Favourites list after a star changed on a detail page."""
+        if self.browser.category_id == FAVOURITES and not self.browser.searching:
+            await self._open(FAVOURITES)
+            self._redraw()
 
     def _tile(self, item: Movie | Series) -> ft.Control:
         async def open_item(_: ft.Event[ft.Container]) -> None:

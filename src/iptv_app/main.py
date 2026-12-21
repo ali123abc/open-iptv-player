@@ -94,7 +94,11 @@ class App:
     def _vod_view(self, kind: VodKind) -> VodView:
         assert self.catalogue is not None and self.client is not None
         browser = VodBrowser(
-            self.catalogue, self.client, kind, CatalogueFilter.from_settings(self.settings)
+            self.catalogue,
+            self.client,
+            kind,
+            CatalogueFilter.from_settings(self.settings),
+            favourites=self.favourites,
         )
         return VodView(
             browser,
@@ -126,6 +130,14 @@ class App:
             view = MovieDetailView(MovieDetail(self.client, item), self.play, self.back_to_home)
         else:
             view = SeriesDetailView(SeriesDetail(self.client, item), self.play, self.back_to_home)
+        section = self.section.content
+        if isinstance(section, VodView) and section.browser.favourites is not None:
+            browser = section.browser
+
+            async def star() -> bool:
+                return await browser.toggle_favourite(item)
+
+            view.set_star(browser.is_favourite(item), star)
         self.detail_view = view
         self.show(view)
         await view.start()
@@ -157,6 +169,8 @@ class App:
         await self.streams.close()
         if self.home is not None:
             self.show(self.home)
+        if isinstance(self.section.content, VodView):
+            await self.section.content.favourites_changed()
 
     def category_remembered(
         self, kind: VodKind | Literal["live"]

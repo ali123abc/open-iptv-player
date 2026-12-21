@@ -12,6 +12,7 @@ from iptv_core.models import Episode
 
 Play = Callable[[str, str], Awaitable[None]]  # (title, url)
 Back = Callable[[], Awaitable[None]]
+Star = Callable[[], Awaitable[bool]]  # toggles; returns whether it is a favourite now
 
 
 def _poster(src: str | None) -> ft.Control:
@@ -34,16 +35,22 @@ class _DetailView(ft.Container):
         async def back(_: ft.Event[ft.IconButton]) -> None:
             await on_back()
 
+        async def star(_: ft.Event[ft.IconButton]) -> None:
+            await self.toggle_star()
+
         self.poster = ft.Container(_poster(None))
         self.facts = ft.Text(color=ft.Colors.GREY_400)
         self.plot = ft.Text(selectable=True)
         self.message = ft.Text(color=ft.Colors.AMBER_300, visible=False)
         self.actions = ft.Column(expand=True, scroll=ft.ScrollMode.AUTO)
         self.loading = ft.ProgressBar()
+        self.on_star: Star | None = None
+        self.star = ft.IconButton(visible=False, on_click=star)
         header = ft.Row(
             [
                 ft.IconButton(ft.Icons.ARROW_BACK, tooltip="Back", on_click=back),
                 ft.Text(title, size=22, weight=ft.FontWeight.BOLD, expand=True),
+                self.star,
             ]
         )
         text = ft.Column(
@@ -76,6 +83,18 @@ class _DetailView(ft.Container):
         self.plot.value = plot or ""
         self.message.value = error or ""
         self.message.visible = bool(error)
+
+    def set_star(self, starred: bool, on_star: Star) -> None:
+        """Show the favourite star; ``on_star`` toggles it in the store."""
+        self.on_star = on_star
+        self.star.visible = True
+        self.star.icon = ft.Icons.STAR if starred else ft.Icons.STAR_BORDER
+        self.star.tooltip = "Remove from favourites" if starred else "Add to favourites"
+
+    async def toggle_star(self) -> None:
+        if self.on_star is not None:
+            self.set_star(await self.on_star(), self.on_star)
+            self._redraw()
 
     def _redraw(self) -> None:
         with contextlib.suppress(RuntimeError):  # not on screen any more
