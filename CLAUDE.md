@@ -58,6 +58,24 @@ make run         # run the app (needs a display)
 - Do not add dependencies without saying why in the PR description.
 - Do not edit `CHANGELOG.md` by hand.
 
+## CI and merging (ADR 0011)
+
+- Open a PR as a **draft** while you work. Drafts get the fast CI only: lint, mypy and
+  pytest on Linux, `check (ubuntu-latest)`, the one required check.
+- Mark the PR **ready for review** when done. That runs the Claude review; every later
+  push to a ready PR is reviewed again, so push finished work, not work in progress.
+- A ready PR **merges itself** (squash) when all of these hold: under 300 changed lines,
+  no files under `.github/`, no `needs-human` label, the Claude review left no inline
+  comments on the latest commit, and the required check passes. Otherwise Ali merges it.
+  Squash merges use the PR title as the commit, so the title must be a Conventional Commit.
+- Add `needs-human` to stop a PR merging itself. Release PRs (release-please) always
+  wait for Ali.
+- macOS and Windows tests, the app builds and CodeQL run on release PRs, on `main` and
+  nightly, not on feature PRs. If a change is platform-specific (paths, encodings,
+  keychain, packaging), add the `full-ci` label before your next push, or run the CI
+  workflow by hand on the branch, and check the macOS and Windows results yourself.
+- When a nightly or `main` run fails, fix it before starting new work.
+
 ## Definition of done
 
 `make check` passes locally and in CI, the reviewer subagents report no blocking
