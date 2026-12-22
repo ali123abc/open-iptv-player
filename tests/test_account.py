@@ -63,3 +63,73 @@ async def test_bad_input_is_caught_before_any_request(creds: Credentials) -> Non
         result = await check_account(creds)
         assert result.error is not None
         assert not router.calls
+
+
+async def test_active_but_past_expiry(creds: Credentials, api: respx.MockRouter) -> None:
+    body = {"user_info": {"auth": 1, "status": "Active", "exp_date": "1700000000"}}
+    api.get("/player_api.php").respond(json=body)
+    result = await check_account(creds, clock=lambda: 1_800_000_000)
+    assert result.info is None and result.error is not None
+    assert "expired on 14 Nov 2023" in result.error
+
+
+async def test_no_expiry_date_means_no_limit(creds: Credentials, api: respx.MockRouter) -> None:
+    body = {"user_info": {"auth": 1, "status": "Active", "exp_date": None}}
+    api.get("/player_api.php").respond(json=body)
+    assert (await check_account(creds)).error is None
+
+
+async def test_all_connections_in_use(creds: Credentials, api: respx.MockRouter) -> None:
+    user = {"auth": 1, "status": "Active", "max_connections": "1", "active_cons": "1"}
+    body = {"user_info": user}
+    api.get("/player_api.php").respond(json=body)
+    result = await check_account(creds)
+    assert result.error is not None and "All 1 connection on this account" in result.error
+
+
+async def test_free_connection_signs_in(creds: Credentials, api: respx.MockRouter) -> None:
+    user = {"auth": 1, "status": "Active", "max_connections": "2", "active_cons": "1"}
+    body = {"user_info": user}
+    api.get("/player_api.php").respond(json=body)
+    assert (await check_account(creds)).error is None
+
+
+async def test_unexpected_response_shape_gives_a_message(
+    creds: Credentials, api: respx.MockRouter
+) -> None:
+    api.get("/player_api.php").respond(json={"user_info": "nope"})
+    result = await check_account(creds)
+    assert result.error is not None and "Xtream" in result.error
+
+
+async def test_invalid_url_does_not_escape() -> None:
+    bad = Credentials("http://exa mple.invalid", "demo_user", "demo_pass")
+    result = await check_account(bad)
+    assert result.error is not None
+
+
+@pytest.mark.parametrize(
+    ("user", "blocked"),
+    [
+        ({"exp_date": "1000"}, True),  # exactly now
+        ({"exp_date": "1001"}, False),
+        ({"exp_date": "0"}, False),
+        ({"exp_date": ""}, False),
+        ({"max_connections": "0", "active_cons": "5"}, False),
+        ({"max_connections": "2", "active_cons": "3"}, True),
+        ({"max_connections": "2"}, False),
+    ],
+)
+async def test_account_limit_boundaries(
+    creds: Credentials, api: respx.MockRouter, user: dict[str, str], blocked: bool
+) -> None:
+    api.get("/player_api.php").respond(json={"user_info": {"auth": 1, "status": "Active", **user}})
+    result = await check_account(creds, clock=lambda: 1000)
+    assert (result.error is not None) is blocked
+
+
+async def test_plural_connection_wording(creds: Credentials, api: respx.MockRouter) -> None:
+    user = {"auth": 1, "status": "Active", "max_connections": "2", "active_cons": "2"}
+    api.get("/player_api.php").respond(json={"user_info": user})
+    result = await check_account(creds)
+    assert result.error is not None and "All 2 connections" in result.error

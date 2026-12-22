@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -42,7 +43,7 @@ async def test_vod_first_load_shows_skeletons_then_retry_on_failure(
     seen: list[int] = []
 
     class Browser(VodBrowser):
-        async def refresh_if_stale(self, force: bool = False) -> str | None:
+        async def refresh_if_stale(self, force: bool = False, **_: Any) -> str | None:
             seen.append(len(view.grid.controls))
             return FAILED
 
@@ -61,7 +62,7 @@ async def test_vod_saved_list_shows_no_skeletons_and_no_retry(
     seen: list[int] = []
 
     class Browser(VodBrowser):
-        async def refresh_if_stale(self, force: bool = False) -> str | None:
+        async def refresh_if_stale(self, force: bool = False, **_: Any) -> str | None:
             seen.append(len(view.grid.controls))
             return None
 
@@ -78,7 +79,7 @@ async def test_live_first_load_shows_skeletons_then_retry_on_failure(
     seen: list[int] = []
 
     class Browser(LiveBrowser):
-        async def refresh_if_stale(self, force: bool = False) -> str | None:
+        async def refresh_if_stale(self, force: bool = False, **_: Any) -> str | None:
             seen.append(len(view.channels.controls))
             return FAILED
 
@@ -98,7 +99,7 @@ async def test_live_retry_recovers_and_ignores_clicks_while_updating(
     calls: list[bool] = []
 
     class Browser(LiveBrowser):
-        async def refresh_if_stale(self, force: bool = False) -> str | None:
+        async def refresh_if_stale(self, force: bool = False, **_: Any) -> str | None:
             calls.append(force)
             if len(calls) == 1:
                 return FAILED
@@ -131,3 +132,65 @@ async def test_clear_search_button_shows_only_for_empty_results(
     assert view.clear.visible and view.message.value == "No movies match."
     await view._clear_search(None)  # type: ignore[arg-type]
     assert view.search_box.value == "" and not view.clear.visible
+
+
+async def test_vod_first_load_reports_real_progress(cat: Catalogue, client: XtreamClient) -> None:
+    from iptv_core.cache import SyncProgress
+
+    shown: list[tuple[float | None, str]] = []
+
+    class Browser(VodBrowser):
+        async def refresh_if_stale(self, force: bool = False, on_progress: Any = None) -> None:
+            for done, items in ((0, 0), (1, 5000), (2, 12000)):
+                on_progress(SyncProgress("movie", done, 4, items))
+                shown.append((view.progress.value, view.message.value or ""))
+
+    view = VodView(Browser(cat, client, "movie"), on_open=_noop, on_category_opened=_noop)
+    view.update = lambda: None  # type: ignore[method-assign]
+    await view._sync(force=False)
+    assert [v for v, _ in shown] == [0.0, 0.25, 0.5]
+    assert "2 of 4 categories, 12,000 titles" in shown[-1][1]
+    assert not view.progress.visible
+
+
+def test_progress_text_and_fraction() -> None:
+    from iptv_app.views.parts import sync_progress_fraction, sync_progress_text
+    from iptv_core.cache import SyncProgress
+
+    unknown = SyncProgress("live", 0, 0, 0)
+    assert sync_progress_fraction(unknown) is None
+    assert sync_progress_text("channels", unknown) == "Loading channels…"
+
+
+async def test_live_first_load_reports_progress_only_when_nothing_saved(
+    cat: Catalogue, client: XtreamClient
+) -> None:
+    from iptv_core.cache import SyncProgress
+
+    class Browser(LiveBrowser):
+        async def refresh_if_stale(self, force: bool = False, on_progress: Any = None) -> None:
+            on_progress(SyncProgress("live", 1, 4, 900))
+            shown.append((view.progress.value, view.message.value or ""))
+
+    shown: list[tuple[float | None, str]] = []
+    view = LiveView(
+        Browser(cat, client), on_play=_noop, on_category_opened=_noop, on_sign_out=_noop
+    )
+    view.update = lambda: None  # type: ignore[method-assign]
+    await view._sync(force=False)
+    assert shown[0][0] == 0.25 and "1 of 4 categories, 900 titles" in shown[0][1]
+
+    await cat.store("live", [Category(category_id="1", category_name="News")], {"1": []})
+    await view.browser.load_categories()
+    shown.clear()
+    await view._sync(force=False)
+    assert shown[0][0] is None  # a refresh of saved channels shows no counts
+
+
+async def test_browser_passes_progress_through(
+    cat: Catalogue, client: XtreamClient, api: Any
+) -> None:
+    api.get("/player_api.php").respond(json=[])
+    seen: list[object] = []
+    await VodBrowser(cat, client, "movie").refresh_if_stale(on_progress=seen.append)
+    assert seen  # fired for the (empty) category list

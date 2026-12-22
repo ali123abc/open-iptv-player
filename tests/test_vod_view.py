@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import flet as ft
 import pytest
@@ -77,7 +77,7 @@ async def test_start_shows_saved_list_then_syncs_once(cat: Catalogue, client: Xt
     calls: list[bool] = []
 
     class Browser(VodBrowser):
-        async def refresh_if_stale(self, force: bool = False) -> str | None:
+        async def refresh_if_stale(self, force: bool = False, **_: Any) -> str | None:
             calls.append(force)
             return "Couldn't update the movies list. Showing the saved list."
 
@@ -92,7 +92,7 @@ async def test_start_shows_saved_list_then_syncs_once(cat: Catalogue, client: Xt
 
 async def test_close_cancels_background_sync(cat: Catalogue, client: XtreamClient) -> None:
     class Slow(VodBrowser):
-        async def refresh_if_stale(self, force: bool = False) -> str | None:
+        async def refresh_if_stale(self, force: bool = False, **_: Any) -> str | None:
             await asyncio.sleep(60)
             return None
 
