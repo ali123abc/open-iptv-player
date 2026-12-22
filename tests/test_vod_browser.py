@@ -9,13 +9,14 @@ import pytest
 import respx
 
 from iptv_app import vod_browser
-from iptv_app.live_browser import FAVOURITES
+from iptv_app.live_browser import FAVOURITES, RECENT
 from iptv_app.vod_browser import VodBrowser
 from iptv_core import XtreamClient
 from iptv_core.cache import Catalogue
 from iptv_core.favourites import Favourites
 from iptv_core.filters import CatalogueFilter
 from iptv_core.models import Category, Movie, Series
+from iptv_core.recents import Recents
 
 CATEGORIES = [
     Category(category_id="1", category_name="ENGLISH| Action"),
@@ -201,3 +202,24 @@ async def test_series_favourites_stay_out_of_movies(
         assert movies.items == []
     finally:
         favs.close()
+
+
+async def test_recently_watched_lists_played_titles(
+    cat: Catalogue, client: XtreamClient, tmp_path: Path
+) -> None:
+    await cat.store("movie", CATEGORIES, MOVIES)
+    recents = Recents(tmp_path / "library.sqlite3")
+    b = VodBrowser(cat, client, "movie", recents=recents)
+    await b.load_categories()
+    assert b.sidebar()[0].category_id == RECENT
+    await b.open_category(RECENT)
+    assert b.items == []
+    await b.record_watched(MOVIES["1"][0])  # open list refreshes at once
+    assert [m.stream_id for m in b.items] == [1]
+    await b.open_category("1")
+    await b.record_watched(MOVIES["3"][0])
+    await b.open_category(RECENT)
+    assert [m.stream_id for m in b.items] == [3, 1] and not b.has_more
+    recents.close()
+    await b.record_watched(MOVIES["3"][0])  # a closed store never breaks playing
+    assert VodBrowser(cat, client, "movie").sidebar() == []

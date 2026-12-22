@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 
 import flet as ft
 
-from iptv_app.live_browser import FAVOURITES
+from iptv_app.live_browser import FAVOURITES, RECENT
 from iptv_app.theme import metrics
 from iptv_app.views.parts import (
     CATEGORY_HEIGHT,
@@ -25,6 +25,9 @@ from iptv_core.models import Movie, Series
 SEARCH_DELAY = 0.25  # seconds of quiet typing before searching
 TILE_WIDTH = 204  # at most; the grid fits as many as it can
 TILE_RATIO = 0.6  # width / height: a 2:3 poster, its title and the padding
+
+NOTHING_YET = "Nothing watched yet. Play a title and it will show here."
+OWN_ICONS = {FAVOURITES: ft.Icons.STAR, RECENT: ft.Icons.HISTORY}
 
 
 def _poster(item: Movie | Series) -> ft.Control:
@@ -167,7 +170,7 @@ class VodView(ft.Container):
                 c.category_name,
                 c.category_id == self.browser.category_id,
                 self._category_clicked(c.category_id),
-                ft.Icons.STAR if c.category_id == FAVOURITES else None,
+                OWN_ICONS.get(c.category_id),
             )
             for c in self.browser.sidebar()
         ]
@@ -211,12 +214,15 @@ class VodView(ft.Container):
         self.grid.controls = tiles
         self.clear.visible = bool(self.search_box.value) and not self.browser.items
         none = f"No {self.noun} match."
+
         empty = f"No favourite {self.noun} yet. Open one and click its star to add it here."
         if self.search_box.value and not self.browser.items:
             self.message.value = none
         elif self.browser.category_id == FAVOURITES and not self.browser.items:
             self.message.value = empty
-        elif self.message.value in (none, empty):
+        elif self.browser.category_id == RECENT and not self.browser.items:
+            self.message.value = NOTHING_YET
+        elif self.message.value in (none, empty, NOTHING_YET):
             self.message.value = ""
 
     async def favourites_changed(self) -> None:

@@ -118,3 +118,17 @@ async def test_app_plays_channels_as_live_and_releases_on_back(
     await app.back_from_player()
     assert released == ["Demo News", "Demo Film"]
     assert app.streams.current is None and shown[-1] is app.home
+
+
+async def test_subtitle_button_toggles_and_live_has_none() -> None:
+    assert _player(live=True)[0].subtitle_buttons == []
+    player, _ = _player()
+    for mode, button in zip((NORMAL, FULLSCREEN), player.subtitle_buttons, strict=True):
+        assert button in player.video.controls[mode].bottom_button_bar
+    await player.toggle_subtitles()
+    assert player.video.subtitle_track == fv.VideoSubtitleTrack.none()
+    assert all(b.icon == ft.Icons.SUBTITLES_OFF for b in player.subtitle_buttons)
+    assert all(b.tooltip == "Show subtitles" for b in player.subtitle_buttons)
+    await player.toggle_subtitles()
+    assert player.video.subtitle_track == fv.VideoSubtitleTrack.auto()
+    assert all(b.icon == ft.Icons.SUBTITLES for b in player.subtitle_buttons)
