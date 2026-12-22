@@ -230,8 +230,14 @@ class PlayerView(ft.Container):
         if task is not None and task is not asyncio.current_task():
             task.cancel()
 
-    def _on_complete(self, _: ft.Event[fv.Video]) -> None:
-        """The episode ended: offer the next one, and start it unless cancelled."""
+    def _on_complete(self, e: ft.Event[fv.Video]) -> None:
+        """The episode ended: offer the next one, and start it unless cancelled.
+
+        media_kit's ``completed`` stream also reports ``false`` each time a video opens, and
+        flet-video forwards every value, so only a true payload means the episode finished.
+        """
+        if str(e.data).lower() != "true":
+            return
         if self.next_up is None or self._countdown is not None:
             return
         self.video.fullscreen = False  # the card sits in the window, not over full screen
