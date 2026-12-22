@@ -31,3 +31,4 @@ jobs:
       tag_name: ${{ needs.release-please.outputs.tag_name }}
     permissions:
       contents: write
+      pull-requests: write # build.yml's test-download comment (manual runs only)
