@@ -16,12 +16,13 @@ from iptv_app.global_search import GlobalSearch
 from iptv_app.guide_service import Guide, show_now_next
 from iptv_app.live_browser import LiveBrowser
 from iptv_app.playback import NextUp, OneStream
-from iptv_app.theme import apply_theme, find_theme
+from iptv_app.theme import THEMES, apply_theme, find_theme
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
 from iptv_app.views.live import LiveView
 from iptv_app.views.parts import side_rail
 from iptv_app.views.player import PlayerView
 from iptv_app.views.search import SearchView
+from iptv_app.views.settings import SettingsView
 from iptv_app.views.sign_in import sign_in_view
 from iptv_app.views.vod import VodView
 from iptv_app.vod_browser import VodBrowser, VodKind
@@ -97,6 +98,14 @@ class App:
         )
         self.recents = await asyncio.to_thread(Recents, favourites.default_path(creds))
         self.progress = await asyncio.to_thread(ProgressStore, progress_path(creds))
+        view = self._build_home()
+        self._guide_task = asyncio.create_task(self._start_guide())
+        self._update_task = asyncio.create_task(self._check_for_update())
+        await view.start()
+
+    def _build_home(self, selected: int = 0) -> LiveView:
+        """The rail and every section, in the theme in use. Rebuilt when the theme changes."""
+        assert self.catalogue is not None and self.client is not None
         view = LiveView(
             LiveBrowser(
                 self.catalogue, self.client, favourites=self.favourites, recents=self.recents
@@ -113,14 +122,48 @@ class App:
             on_play=self.play_channel,
             on_open=self.open_title,
         )
-        self.sections = [view, self._vod_view("movie"), self._vod_view("series"), search]
-        self.section.content = view
+        settings = SettingsView(
+            self.settings.theme,
+            self.settings.check_updates,
+            self.change_theme,
+            self.set_check_updates,
+            self.sign_out,
+        )
+        self.sections = [view, self._vod_view("movie"), self._vod_view("series"), search, settings]
+        self.section = ft.Container(self.sections[selected], expand=True)
         rail = side_rail(self._section_changed)
+        rail.selected_index = selected
         self.home = ft.Row([rail, self.section], spacing=0, expand=True)
         self.show(self.home)
-        self._guide_task = asyncio.create_task(self._start_guide())
-        self._update_task = asyncio.create_task(self._check_for_update())
-        await view.start()
+        return view
+
+    async def change_theme(self, key: str) -> None:
+        """Apply a theme at once. The player is not on screen here, so no stream is touched."""
+        if key not in THEMES or key == self.settings.theme or self.client is None:
+            return
+        if self.streams.current is not None:
+            return  # rebuilding would drop a player that still holds the line
+        self.settings.theme = key
+        try:
+            await asyncio.to_thread(save_settings, self.settings)
+        except OSError:
+            log.warning("Could not save the theme")
+        apply_theme(self.page, THEMES[key])
+        for section in self.sections:  # the old screens go; their cache handles stay open
+            if isinstance(section, VodView | SearchView):
+                section.close()
+        if self.live_view is not None:
+            self.live_view.close()
+        view = self._build_home(selected=len(self.sections) - 1)
+        self.live_view = view  # its list loads when its section is opened: it is off the page now
+        await self._guide_to_screen()
+
+    async def set_check_updates(self, enabled: bool) -> None:
+        self.settings.check_updates = enabled
+        try:
+            await asyncio.to_thread(save_settings, self.settings)
+        except OSError:
+            log.warning("Could not save the update setting")
 
     async def _check_for_update(self) -> None:
         """Once a day, tell people about a newer release, once per version (ADR 0014)."""
@@ -204,7 +247,7 @@ class App:
         view = self.sections[index]
         self.section.content = view
         self.section.update()
-        if isinstance(view, VodView):
+        if isinstance(view, LiveView | VodView):
             await view.start()
 
     async def play_channel(self, channel: LiveChannel) -> None:
