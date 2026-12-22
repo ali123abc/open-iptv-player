@@ -20,6 +20,10 @@ log = logging.getLogger(__name__)
 SUBTITLES_ON = "Hide subtitles"
 SUBTITLES_OFF = "Show subtitles"
 TITLE_WIDTH = 640  # fits beside Back in the narrowest window
+SEEK_POLL_SECS = 0.5  # how often to ask whether the stream is ready to be moved through
+SEEK_READY_TIMEOUT_SECS = 45  # a provider can take a while to open a film
+SEEK_ATTEMPTS = 5
+SEEK_TOLERANCE_SECS = 5
 SAVE_EVERY_SECS = 10  # how often the position is kept; a crash loses at most this much
 TRACK = ft.Colors.with_opacity(0.3, ft.Colors.ON_SURFACE)
 
@@ -90,6 +94,7 @@ class PlayerView(ft.Container):
         self._key = key
         self._start_at = start_at
         self._saver: asyncio.Task[None] | None = None
+        self._resumer: asyncio.Task[None] | None = None
         self._started = time.monotonic()
 
         async def back(_: ft.Event[ft.IconButton] | ft.Event[ft.FilledButton]) -> None:
@@ -208,9 +213,10 @@ class PlayerView(ft.Container):
 
     async def release(self) -> None:
         """Stop playback and drop the native player so the server connection closes."""
-        if self._saver is not None:
-            self._saver.cancel()
-            self._saver = None
+        for task in (self._saver, self._resumer):
+            if task is not None:
+                task.cancel()
+        self._saver = self._resumer = None
         await self.save_position()
         try:
             await self.video.stop()
@@ -229,11 +235,36 @@ class PlayerView(ft.Container):
         log.info("Player ready after %.2fs", time.monotonic() - self._started)
         if self._progress is None:
             return
-        if self._start_at > 0:
-            with contextlib.suppress(Exception):  # resuming is a nicety, never block playback
-                await self.video.seek(ft.Duration(seconds=int(self._start_at)))
+        if self._start_at > 0 and self._resumer is None:
+            self._resumer = asyncio.create_task(self._resume())
         if self._saver is None:
             self._saver = asyncio.create_task(self._save_loop())
+
+    async def _resume(self) -> None:
+        """Move to the saved position once the stream can be moved through.
+
+        The player reports "loaded" before a provider's stream is ready, and a seek sent too
+        early is dropped. So wait for a known duration, seek, check where playback actually
+        is, and ask again if it did not move. Never raises: resuming must not block playback.
+        """
+        try:
+            waited = 0.0
+            while waited < SEEK_READY_TIMEOUT_SECS:
+                if (await self.video.get_duration()).in_seconds > 0:
+                    break
+                await asyncio.sleep(SEEK_POLL_SECS)
+                waited += SEEK_POLL_SECS
+            for _ in range(SEEK_ATTEMPTS):
+                await self.video.seek(ft.Duration(seconds=int(self._start_at)))
+                await asyncio.sleep(SEEK_POLL_SECS * 2)
+                now = (await self.video.get_current_position()).in_seconds
+                if now >= self._start_at - SEEK_TOLERANCE_SECS:
+                    return
+            log.warning("Could not move to the saved position")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.warning("Could not resume: %s", type(exc).__name__)
 
     async def _save_loop(self) -> None:
         while True:
@@ -244,6 +275,8 @@ class PlayerView(ft.Container):
         """Keep where playback is now. Never raises: progress must not break playback."""
         if self._progress is None or self._key is None:
             return
+        if self._resumer is not None and not self._resumer.done():
+            return  # still on the way to the saved spot: don't overwrite it with the start
         try:
             position = (await self.video.get_current_position()).in_seconds
             duration = (await self.video.get_duration()).in_seconds

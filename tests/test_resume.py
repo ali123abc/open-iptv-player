@@ -83,8 +83,17 @@ async def _noop(*_: object, **__: object) -> None:
 
 
 class _FakeVideo:
-    def __init__(self, position: int = 90, duration: int = 6000) -> None:
+    """Behaves like a slow provider: no duration for a while, and early seeks are dropped."""
+
+    def __init__(
+        self,
+        position: int = 90,
+        duration: int = 6000,
+        not_ready_polls: int = 0,
+        drop_seeks: int = 0,
+    ) -> None:
         self.position, self.duration = position, duration
+        self.not_ready_polls, self.drop_seeks = not_ready_polls, drop_seeks
         self.seeks: list[Any] = []
         self.stopped = False
 
@@ -92,10 +101,17 @@ class _FakeVideo:
         return ft.Duration(seconds=self.position)
 
     async def get_duration(self) -> ft.Duration:
+        if self.not_ready_polls > 0:
+            self.not_ready_polls -= 1
+            return ft.Duration(seconds=0)
         return ft.Duration(seconds=self.duration)
 
     async def seek(self, to: ft.Duration) -> None:
         self.seeks.append(to.in_seconds)
+        if self.drop_seeks > 0:
+            self.drop_seeks -= 1
+            return
+        self.position = to.in_seconds
 
     async def stop(self) -> None:
         self.stopped = True
@@ -107,13 +123,15 @@ async def test_player_seeks_then_saves_on_release(
     monkeypatch.setattr(PlayerView, "page", None)
     store = ProgressStore(tmp_path / "p.sqlite3")
     player = PlayerView("Demo Film", URL, _noop, progress=store, key=movie_key(501), start_at=754.0)
-    fake = _FakeVideo(position=800)
+    fake = _FakeVideo(position=0)
     player.video = cast(Any, fake)
     await player._on_load(cast(Any, SimpleNamespace()))
-    assert fake.seeks == [754]
+    assert player._resumer is not None
+    await player._resumer
+    assert fake.seeks == [754] and fake.position == 754
     await player.release()
     saved = await store.get(movie_key(501))
-    assert saved is not None and saved.position == 800 and saved.duration == 6000
+    assert saved is not None and saved.position == 754 and saved.duration == 6000
     assert fake.stopped
     store.close()
 
@@ -168,4 +186,25 @@ async def test_app_passes_the_resume_point_to_the_player(
     assert player._progress is store
     await app.play("Demo News", URL, live=True)
     assert cast(PlayerView, shown[-1])._progress is None
+    store.close()
+
+
+async def test_resume_waits_for_the_stream_and_retries_a_dropped_seek(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(PlayerView, "page", None)
+    monkeypatch.setattr("iptv_app.views.player.SEEK_POLL_SECS", 0.001)
+    store = ProgressStore(tmp_path / "p.sqlite3")
+    await store.save(movie_key(501), 754, 6000)
+    player = PlayerView("Film", URL, _noop, progress=store, key=movie_key(501), start_at=754.0)
+    fake = _FakeVideo(position=3, not_ready_polls=4, drop_seeks=2)
+    player.video = cast(Any, fake)
+    await player._on_load(cast(Any, SimpleNamespace()))
+    await player.save_position()  # while still on the way: must not overwrite the saved spot
+    saved = await store.get(movie_key(501))
+    assert saved is not None and saved.position == 754
+    assert player._resumer is not None
+    await player._resumer
+    assert fake.seeks == [754, 754, 754] and fake.position == 754
+    await player.release()
     store.close()
