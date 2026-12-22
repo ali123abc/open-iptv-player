@@ -30,6 +30,8 @@ from iptv_core.cache import Catalogue, default_path
 from iptv_core.filters import CatalogueFilter
 from iptv_core.guide import GuideStore
 from iptv_core.models import LiveChannel, Movie, Series
+from iptv_core.progress import ProgressStore
+from iptv_core.progress import default_path as progress_path
 from iptv_core.recents import Recents
 from iptv_core.secrets import (
     SecretStoreError,
@@ -55,6 +57,7 @@ class App:
         self.favourites: favourites.Favourites | None = None
         self.recents: Recents | None = None
         self.guide: Guide | None = None
+        self.progress: ProgressStore | None = None
         self._guide_task: asyncio.Task[None] | None = None
         self._player_guide_task: asyncio.Task[None] | None = None
         self._update_task: asyncio.Task[None] | None = None
@@ -86,6 +89,7 @@ class App:
             favourites.Favourites, favourites.default_path(creds)
         )
         self.recents = await asyncio.to_thread(Recents, favourites.default_path(creds))
+        self.progress = await asyncio.to_thread(ProgressStore, progress_path(creds))
         view = LiveView(
             LiveBrowser(
                 self.catalogue, self.client, favourites=self.favourites, recents=self.recents
@@ -226,9 +230,13 @@ class App:
             return
         view: MovieDetailView | SeriesDetailView
         if isinstance(item, Movie):
-            view = MovieDetailView(MovieDetail(self.client, item), self.play, self.back_to_home)
+            view = MovieDetailView(
+                MovieDetail(self.client, item), self.play, self.back_to_home, self.progress
+            )
         else:
-            view = SeriesDetailView(SeriesDetail(self.client, item), self.play, self.back_to_home)
+            view = SeriesDetailView(
+                SeriesDetail(self.client, item), self.play, self.back_to_home, self.progress
+            )
         section = self.section.content
         if isinstance(section, VodView) and section.browser.favourites is not None:
             browser = section.browser
@@ -241,12 +249,22 @@ class App:
         self.show(view)
         await view.start()
 
-    async def play(self, title: str, url: str, live: bool = False) -> None:
+    async def play(
+        self, title: str, url: str, live: bool = False, key: str | None = None, start: float = 0.0
+    ) -> None:
         self._stop_player_guide()  # a line still on its way belongs to the old stream
 
         async def start() -> PlayerView:
             # Runs only after the previous stream has been released.
-            player = PlayerView(title, url, on_back=self.back_from_player, live=live)
+            player = PlayerView(
+                title,
+                url,
+                on_back=self.back_from_player,
+                live=live,
+                progress=self.progress if key else None,
+                key=key,
+                start_at=start,
+            )
             self.show(player)
             return player
 
@@ -260,8 +278,11 @@ class App:
     async def back_from_player(self) -> None:
         """Back to the movie or series page the stream came from, else the home view."""
         self._stop_player_guide()
-        await self.streams.close()
+        await self.streams.close()  # the player saves where it stopped as it is released
         if self.detail_view is not None:
+            refresh = getattr(self.detail_view, "refresh_progress", None)
+            if refresh is not None:
+                await refresh()
             self.show(self.detail_view)
         elif self.home is not None:
             self.show(self.home)
@@ -302,6 +323,9 @@ class App:
             self.favourites.close()
         if self.recents:
             self.recents.close()
+        if self.progress:
+            self.progress.close()
+            self.progress = None
         if self._guide_task:
             self._guide_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

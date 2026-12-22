@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import time
@@ -12,10 +13,12 @@ import flet_video as fv  # type: ignore[import-untyped]
 
 from iptv_app.playback import friendly_error
 from iptv_app.theme import metrics
+from iptv_core.progress import ProgressStore
 
 log = logging.getLogger(__name__)
 
 TITLE_WIDTH = 640  # fits beside Back in the narrowest window
+SAVE_EVERY_SECS = 10  # how often the position is kept; a crash loses at most this much
 TRACK = ft.Colors.with_opacity(0.3, ft.Colors.ON_SURFACE)
 
 
@@ -68,9 +71,20 @@ class PlayerView(ft.Container):
     """Shows one stream. ``release`` stops it and disposes the native player."""
 
     def __init__(
-        self, title: str, url: str, on_back: Callable[[], Awaitable[None]], live: bool = False
+        self,
+        title: str,
+        url: str,
+        on_back: Callable[[], Awaitable[None]],
+        live: bool = False,
+        progress: ProgressStore | None = None,
+        key: str | None = None,
+        start_at: float = 0.0,
     ) -> None:
         self.title = title
+        self._progress = progress if key and not live else None
+        self._key = key
+        self._start_at = start_at
+        self._saver: asyncio.Task[None] | None = None
         self._started = time.monotonic()
 
         async def back(_: ft.Event[ft.IconButton] | ft.Event[ft.FilledButton]) -> None:
@@ -162,6 +176,10 @@ class PlayerView(ft.Container):
 
     async def release(self) -> None:
         """Stop playback and drop the native player so the server connection closes."""
+        if self._saver is not None:
+            self._saver.cancel()
+            self._saver = None
+        await self.save_position()
         try:
             await self.video.stop()
         finally:
@@ -175,5 +193,28 @@ class PlayerView(ft.Container):
         self.error_card.visible = True
         self.error_card.update()
 
-    def _on_load(self, _: ft.Event[fv.Video]) -> None:
+    async def _on_load(self, _: ft.Event[fv.Video]) -> None:
         log.info("Player ready after %.2fs", time.monotonic() - self._started)
+        if self._progress is None:
+            return
+        if self._start_at > 0:
+            with contextlib.suppress(Exception):  # resuming is a nicety, never block playback
+                await self.video.seek(ft.Duration(seconds=int(self._start_at)))
+        if self._saver is None:
+            self._saver = asyncio.create_task(self._save_loop())
+
+    async def _save_loop(self) -> None:
+        while True:
+            await asyncio.sleep(SAVE_EVERY_SECS)
+            await self.save_position()
+
+    async def save_position(self) -> None:
+        """Keep where playback is now. Never raises: progress must not break playback."""
+        if self._progress is None or self._key is None:
+            return
+        try:
+            position = (await self.video.get_current_position()).in_seconds
+            duration = (await self.video.get_duration()).in_seconds
+            await self._progress.save(self._key, float(position), float(duration))
+        except Exception as exc:
+            log.debug("Could not save watch progress: %s", type(exc).__name__)
