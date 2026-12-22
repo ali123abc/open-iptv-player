@@ -4,6 +4,7 @@
     ".": {
       "release-type": "python",
       "package-name": "open-iptv-player",
+      "release-as": "1.0.0",
       "bump-minor-pre-major": true,
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
