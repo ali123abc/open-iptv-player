@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.3.0](https://github.com/ali123abc/open-iptv-player/compare/open-iptv-player-v0.2.0...open-iptv-player-v0.3.0) (2026-12-22)
+
+
+### Features
+
+* add app icon and splash colour ([#87](https://github.com/ali123abc/open-iptv-player/issues/87)) ([a780d6e](https://github.com/ali123abc/open-iptv-player/commit/a780d6e0ab75db355330307dd89dae81087e1eb4))
+* add Clear search button when a search finds nothing ([#89](https://github.com/ali123abc/open-iptv-player/issues/89)) ([a88dc77](https://github.com/ali123abc/open-iptv-player/commit/a88dc77076623c428055d6869d7a52e4314c20ba))
+* **app:** add a theme registry with Late Show as the first theme ([#66](https://github.com/ali123abc/open-iptv-player/issues/66)) ([fbb8e60](https://github.com/ali123abc/open-iptv-player/commit/fbb8e60853f9890498ff0baad476abb4b6dfce8a))
+* **app:** add theme fonts, text styles and spacing ([#69](https://github.com/ali123abc/open-iptv-player/issues/69)) ([05289f7](https://github.com/ali123abc/open-iptv-player/commit/05289f7ffac295a7023e5eb373d83afc5d626502))
+* **app:** put player controls, title and errors in the theme ([#83](https://github.com/ali123abc/open-iptv-player/issues/83)) ([fd9236f](https://github.com/ali123abc/open-iptv-player/commit/fd9236f22dcfaee336c4c1addae19445449c329d))
+* **app:** restyle the sign-in screen as a centred card ([#80](https://github.com/ali123abc/open-iptv-player/issues/80)) ([b78cf60](https://github.com/ali123abc/open-iptv-player/commit/b78cf6012e99377e8e480636872344680a86a7e4)), refs [#57](https://github.com/ali123abc/open-iptv-player/issues/57)
+* **app:** share the side rail, headers and category lists across sections ([#76](https://github.com/ali123abc/open-iptv-player/issues/76)) ([1b4db06](https://github.com/ali123abc/open-iptv-player/commit/1b4db06d6a176009dc1aea26ac371d11edaad66f)), refs [#58](https://github.com/ali123abc/open-iptv-player/issues/58)
+* **app:** show channels as cards with what is on now and until when ([#77](https://github.com/ali123abc/open-iptv-player/issues/77)) ([b86e603](https://github.com/ali123abc/open-iptv-player/commit/b86e6038a3951a91a36ea7dd32adab28daeabdc5)), refs [#59](https://github.com/ali123abc/open-iptv-player/issues/59)
+* **app:** show detail pages over their backdrop artwork ([#81](https://github.com/ali123abc/open-iptv-player/issues/81)) ([fe96b4b](https://github.com/ali123abc/open-iptv-player/commit/fe96b4bd7ed67b658d22a7663a7714f1fd1616e2)), refs [#61](https://github.com/ali123abc/open-iptv-player/issues/61)
+* **app:** show movies and series as a grid of 2:3 posters ([#78](https://github.com/ali123abc/open-iptv-player/issues/78)) ([96e00f0](https://github.com/ali123abc/open-iptv-player/commit/96e00f0d7cbad360395e1ff8ff2dd6b6a1ad89ad)), refs [#60](https://github.com/ali123abc/open-iptv-player/issues/60)
+* loading placeholders and Try again button ([#86](https://github.com/ali123abc/open-iptv-player/issues/86)) ([bec54d0](https://github.com/ali123abc/open-iptv-player/commit/bec54d0ff84c35852cd4cd8b6bcf9d481b411cf6))
+* tell people when a newer release is out ([#75](https://github.com/ali123abc/open-iptv-player/issues/75)) ([198595a](https://github.com/ali123abc/open-iptv-player/commit/198595a095c21ca043817ec3490b1b28a750d6cf)), refs [#70](https://github.com/ali123abc/open-iptv-player/issues/70)
+
+
+### Bug Fixes
+
+* stop Git Bash rewriting Inno Setup switches in the Windows installer step ([#85](https://github.com/ali123abc/open-iptv-player/issues/85)) ([0aa9fd0](https://github.com/ali123abc/open-iptv-player/commit/0aa9fd01e4d869238cf761bcf8ed634d353503eb))
+
 ## [0.2.0](https://github.com/ali123abc/open-iptv-player/compare/open-iptv-player-v0.1.0...open-iptv-player-v0.2.0) (2026-12-21)
 
 
