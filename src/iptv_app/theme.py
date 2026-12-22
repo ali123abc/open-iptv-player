@@ -63,6 +63,10 @@ FONT_FILES = {
     # Bundled in src/assets, so they load offline. Licences sit beside the files.
     "Newsreader": "fonts/Newsreader-Medium.ttf",
     "Figtree": "fonts/Figtree.ttf",
+    "Barlow Condensed": "fonts/BarlowCondensed-SemiBold.ttf",
+    "Barlow": "fonts/Barlow-Medium.ttf",
+    "Unbounded": "fonts/Unbounded.ttf",
+    "Outfit": "fonts/Outfit.ttf",
 }
 
 
@@ -96,7 +100,69 @@ LATE_SHOW = Theme(
     fonts=Fonts(title="Newsreader", body="Figtree"),
 )
 
-THEMES: dict[str, Theme] = {theme.key: theme for theme in (LATE_SHOW,)}
+# A broadcast control desk: neutral greys, square corners, tight spacing, one signal colour.
+SIGNAL = Theme(
+    key="signal",
+    name="Signal",
+    palette=Palette(
+        background="#17191A",
+        rail="#0F1111",
+        card="#212425",
+        selected="#2D3132",
+        outline="#3C4244",
+        text="#F4F5F3",
+        quiet_text="#ABB2B2",
+        accent="#F4F5F3",
+        on_accent="#17191A",
+        notice="#FF7A57",
+        on_notice="#2A0B02",
+        error="#FF7B72",
+        on_error="#3A0705",
+    ),
+    metrics=Metrics(
+        gap_tiny=4,
+        gap_small=8,
+        gap=12,
+        gap_large=16,
+        margin=16,
+        radius_small=0,
+        radius=2,
+    ),
+    fonts=Fonts(title="Barlow Condensed", body="Barlow"),
+)
+
+# A retro channel ident: deep teal, butter yellow, big rounded shapes.
+IDENT = Theme(
+    key="ident",
+    name="Ident",
+    palette=Palette(
+        background="#0B3B3C",
+        rail="#072C2E",
+        card="#134B4B",
+        selected="#1D5E5D",
+        outline="#33716F",
+        text="#FFF6DF",
+        quiet_text="#BCD6CC",
+        accent="#FFD25E",
+        on_accent="#2A1E00",
+        notice="#FFBFA8",
+        on_notice="#3A1204",
+        error="#FFC4BC",
+        on_error="#3A0705",
+    ),
+    metrics=Metrics(
+        gap_tiny=6,
+        gap_small=10,
+        gap=18,
+        gap_large=32,
+        margin=32,
+        radius_small=18,
+        radius=24,
+    ),
+    fonts=Fonts(title="Unbounded", body="Outfit"),
+)
+
+THEMES: dict[str, Theme] = {theme.key: theme for theme in (LATE_SHOW, SIGNAL, IDENT)}
 DEFAULT = LATE_SHOW
 
 

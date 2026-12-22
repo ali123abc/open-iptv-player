@@ -18,7 +18,13 @@ async def _noop(*_: object) -> None:
 
 def test_rail_lists_the_sections_and_marks_the_open_one() -> None:
     rail = side_rail(_noop)
-    assert [d.label for d in rail.destinations] == ["Live TV", "Movies", "Series", "Search"]
+    assert [d.label for d in rail.destinations] == [
+        "Live TV",
+        "Movies",
+        "Series",
+        "Search",
+        "Settings",
+    ]
     assert rail.selected_index == 0
     assert rail.on_change is _noop
     # The selected icon sits on the accent colour, so it needs the matching text colour.
