@@ -43,6 +43,7 @@ class VodBrowser:
     favourites: Favourites | None = None
     recents: Recents | None = None
     favourite_ids: set[int] = field(default_factory=set)
+    notes: dict[int, str] = field(default_factory=dict)  # Recently watched: episode being watched
     searching: bool = False
     _offset: int = 0
 
@@ -62,17 +63,18 @@ class VodBrowser:
             own.append(Category(category_id=RECENT, category_name="Recently watched"))
         return [*own, *self.categories]
 
-    async def record_watched(self, item: Movie | Series) -> None:
+    async def record_watched(self, item: Movie | Series, note: str | None = None) -> None:
         """Remember a played title; Recently watched shows it next time it opens."""
         if self.recents is None:
             return
         try:
-            await self.recents.record_title(item)
+            await self.recents.record_title(item, note)
         except Exception as exc:  # history must never stop a title from playing
             log.warning("Could not save the recent title: %s", type(exc).__name__)
             return
         if self.category_id == RECENT and not self.searching:
             self.items = await self.recents.titles(self.kind)
+            self.notes = await self.recents.notes(self.kind)
 
     def is_favourite(self, item: Movie | Series) -> bool:
         return _id(item) in self.favourite_ids
@@ -132,6 +134,7 @@ class VodBrowser:
         if self.category_id == RECENT:
             if self.recents and not self.items:
                 self.items = await self.recents.titles(self.kind)
+                self.notes = await self.recents.notes(self.kind)
             self.has_more = False
             return
         page = await self.catalogue.items_in_category(

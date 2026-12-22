@@ -123,3 +123,26 @@ async def test_favourites_list_and_hint(
         assert len(view.grid.controls) == 1 and view.message.value == ""
     finally:
         favs.close()
+
+
+async def test_recent_series_tile_shows_the_episode(
+    cat: Catalogue, client: XtreamClient, tmp_path: Path
+) -> None:
+    from iptv_app.live_browser import RECENT
+    from iptv_core.models import Series
+    from iptv_core.recents import Recents
+
+    recents = Recents(tmp_path / "r.sqlite3")
+    show = Series(series_id=7, name="Demo Show")
+    browser = VodBrowser(cat, client, "series", CatalogueFilter(), recents=recents)
+    await browser.record_watched(show, "3. Third")
+    browser.category_id = RECENT
+    browser.items, browser.notes = [show], {7: "3. Third"}
+    view = VodView(browser, on_open=_noop, on_category_opened=_noop)
+    tile = cast(ft.Container, view._tile(show))
+    texts = [c.value for c in cast(ft.Column, tile.content).controls if isinstance(c, ft.Text)]
+    assert texts == ["Demo Show", "3. Third"]
+    browser.category_id = "1"  # elsewhere in the catalogue the note is not shown
+    tile = cast(ft.Container, view._tile(show))
+    assert len(cast(ft.Column, tile.content).controls) == 2
+    recents.close()

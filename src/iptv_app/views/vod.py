@@ -248,19 +248,28 @@ class VodView(ft.Container):
         async def open_item(_: ft.Event[ft.Container]) -> None:
             await self.on_open(item)
 
-        return ft.Container(
-            ft.Column(
-                [
-                    _poster(item),
-                    ft.Text(
-                        item.name,
-                        theme_style=ft.TextThemeStyle.TITLE_SMALL,
-                        no_wrap=True,
-                        overflow=ft.TextOverflow.ELLIPSIS,
-                    ),
-                ],
-                spacing=metrics().gap_small,
+        lines: list[ft.Control] = [
+            _poster(item),
+            ft.Text(
+                item.name,
+                theme_style=ft.TextThemeStyle.TITLE_SMALL,
+                no_wrap=True,
+                overflow=ft.TextOverflow.ELLIPSIS,
             ),
+        ]
+        note = self.browser.notes.get(item.series_id if isinstance(item, Series) else 0)
+        if note and self.browser.category_id == RECENT:
+            lines.append(
+                ft.Text(
+                    note,
+                    theme_style=ft.TextThemeStyle.BODY_SMALL,
+                    color=ft.Colors.ON_SURFACE_VARIANT,
+                    no_wrap=True,
+                    overflow=ft.TextOverflow.ELLIPSIS,
+                )
+            )
+        return ft.Container(
+            ft.Column(lines, spacing=metrics().gap_small),
             on_click=open_item,
             ink=True,  # the highlight for hover and keyboard focus shows around the poster
             padding=metrics().gap_small,
