@@ -6,6 +6,7 @@ set -euo pipefail
 app=$(ls -d build/macos/*.app | head -1)
 staging=$(mktemp -d)
 cp -R "$app" "$staging/"
+cp -R build/macos/Licences "$staging/Licences"
 ln -s /Applications "$staging/Applications"
 dmg="$DIST/Open-IPTV-Player-$VERSION-macos.dmg"
 
@@ -26,5 +27,6 @@ hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" > /dev/null
 trap 'hdiutil detach "$mnt" > /dev/null || true' EXIT
 exe=$(ls "$mnt"/*.app/Contents/MacOS/* | head -1)
 [ -x "$exe" ] || { echo "::error::no runnable app inside the disk image"; exit 1; }
+[ -f "$mnt/Licences/LGPL-2.1.txt" ] || { echo "::error::no licence texts in the image"; exit 1; }
 [ -L "$mnt/Applications" ] || { echo "::error::no Applications shortcut in the image"; exit 1; }
 echo "Disk image OK: $(basename "$dmg")"

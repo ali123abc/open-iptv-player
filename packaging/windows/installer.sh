@@ -26,6 +26,8 @@ target=$(cygpath -w "$(mktemp -d)/app")
 "$setup" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/DIR=$target"
 [ -f "$(cygpath -u "$target")/open-iptv-player.exe" ] || {
   echo "::error::installed app not found"; exit 1; }
+[ -f "$(cygpath -u "$target")/Licences/LGPL-2.1.txt" ] || {
+  echo "::error::licence texts were not installed"; exit 1; }
 "$(cygpath -u "$target")/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 # The uninstaller relaunches itself from %TEMP% and returns at once: wait for it.
 for _ in $(seq 30); do

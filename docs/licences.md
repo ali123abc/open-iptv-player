@@ -42,10 +42,14 @@ hash pinned upstream). It was inspected as data and never run.
   specific CI run, because the CI artifact host is blocked from this environment. Repeat
   on the real installer if you want certainty: `libmpv-2.dll` sits next to the .exe.
 
-## What is missing today
+## What is covered and what is missing
 
-- No third-party notices file, and no licence texts, in the installers (items 1 and 2).
+- Done: `THIRD_PARTY_NOTICES.md` and the LGPL-2.1 text (`licenses/`) are put in a
+  `Licences` folder by `packaging/package.sh`. It is in the Windows installer (next to the
+  app), the macOS disk image (beside the app) and both zips. The packaging scripts fail
+  the build if the folder is missing.
 - No in-app "About / Licences" view. It fits the settings screen in PR 105 and is left
   until that merges.
-- The same check should be repeated after each flet-video upgrade, since it can change
-  the libmpv build.
+- The Windows libmpv could not be checked against a specific release's exact bytes, and
+  FFmpeg's `--enable-gpl` flag is not readable from the DLL (see above).
+- Repeat the check after each flet-video upgrade, since it can change the libmpv build.
