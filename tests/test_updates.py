@@ -11,7 +11,15 @@ import respx
 from conftest import load
 from iptv_core import updates
 from iptv_core.settings import Settings
-from iptv_core.updates import LATEST_URL, Release, check, due, newer_release, parse_version
+from iptv_core.updates import (
+    LATEST_URL,
+    Release,
+    check,
+    due,
+    has_build_for,
+    newer_release,
+    parse_version,
+)
 from iptv_core.version import __version__
 
 
@@ -103,3 +111,21 @@ async def test_a_given_client_is_left_open() -> None:
     async with httpx.AsyncClient() as http:
         assert await newer_release("0.2.0", http) is not None
         assert not http.is_closed
+
+
+def test_has_build_for_platform() -> None:
+    windows_only = ["Open-IPTV-Player-1.0.0-windows-setup.exe"]
+    assert has_build_for(windows_only, "win32")
+    assert not has_build_for(windows_only, "darwin")  # Mac paused: no Mac notice
+    assert has_build_for(["Open-IPTV-Player-0.3.0-macos.dmg"], "darwin")
+    assert has_build_for([], "darwin")  # no file list: announce
+    assert has_build_for(windows_only, "linux")
+
+
+@respx.mock
+async def test_mac_not_told_about_windows_only_release() -> None:
+    data = load("github_release_latest")
+    data["assets"] = [{"name": "Open-IPTV-Player-1.0.0-windows-setup.exe"}]
+    respx.get(LATEST_URL).respond(json=data)
+    assert await newer_release("0.3.0", platform="darwin") is None
+    assert await newer_release("0.3.0", platform="win32") is not None
