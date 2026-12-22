@@ -7,11 +7,13 @@ from collections.abc import Awaitable, Callable
 
 import flet as ft
 
-from iptv_app.detail import MovieDetail, SeriesDetail, format_duration
+from iptv_app.detail import MovieDetail, SeriesDetail, format_duration, next_episode
+from iptv_app.playback import NextUp
 from iptv_app.theme import metrics
 from iptv_core.models import Episode
 
 Play = Callable[[str, str], Awaitable[None]]  # (title, url)
+PlayEpisode = Callable[[str, str, NextUp | None], Awaitable[None]]
 Back = Callable[[], Awaitable[None]]
 Star = Callable[[], Awaitable[bool]]  # toggles; returns whether it is a favourite now
 
@@ -229,7 +231,7 @@ class MovieDetailView(_DetailView):
 class SeriesDetailView(_DetailView):
     list_below = True
 
-    def __init__(self, detail: SeriesDetail, on_play: Play, on_back: Back) -> None:
+    def __init__(self, detail: SeriesDetail, on_play: PlayEpisode, on_back: Back) -> None:
         super().__init__(detail.series.name, on_back)
         self.detail = detail
         self.on_play = on_play
@@ -262,7 +264,7 @@ class SeriesDetailView(_DetailView):
         d = self.detail
 
         async def play(_: ft.Event[ft.ListTile]) -> None:
-            await self.on_play(d.episode_title(episode), d.url(episode))
+            await self._play_episode(episode)
 
         length = format_duration(episode.duration_secs)
         return ft.ListTile(
@@ -278,6 +280,18 @@ class SeriesDetailView(_DetailView):
             subtitle=ft.Text(length) if length else None,
             on_click=play,
         )
+
+    async def _play_episode(self, episode: Episode) -> None:
+        d = self.detail
+        following = next_episode(d.info, episode) if d.info is not None else None
+        next_up = None
+        if following is not None:
+
+            async def play_next() -> None:
+                await self._play_episode(following)
+
+            next_up = NextUp(d.episode_title(following), play_next)
+        await self.on_play(d.episode_title(episode), d.url(episode), next_up)
 
     async def _season_chosen(self, _: ft.Event[ft.Dropdown]) -> None:
         if self.seasons.value is not None:

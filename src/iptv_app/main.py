@@ -15,7 +15,7 @@ from iptv_app.detail import MovieDetail, SeriesDetail
 from iptv_app.global_search import GlobalSearch
 from iptv_app.guide_service import Guide, show_now_next
 from iptv_app.live_browser import LiveBrowser
-from iptv_app.playback import OneStream
+from iptv_app.playback import NextUp, OneStream
 from iptv_app.theme import THEMES, apply_theme, find_theme
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
 from iptv_app.views.live import LiveView
@@ -277,10 +277,10 @@ class App:
             None,
         )
 
-        async def play(title: str, url: str) -> None:
+        async def play(title: str, url: str, next_up: NextUp | None = None) -> None:
             if owner is not None:  # also when opened from Search
                 await owner.record_watched(item)
-            await self.play(title, url)
+            await self.play(title, url, next_up=next_up)
 
         if isinstance(item, Movie):
             view = MovieDetailView(MovieDetail(self.client, item), play, self.back_to_home)
@@ -296,12 +296,16 @@ class App:
         self.show(view)
         await view.start()
 
-    async def play(self, title: str, url: str, live: bool = False) -> None:
+    async def play(
+        self, title: str, url: str, live: bool = False, next_up: NextUp | None = None
+    ) -> None:
         self._stop_player_guide()  # a line still on its way belongs to the old stream
 
         async def start() -> PlayerView:
             # Runs only after the previous stream has been released.
-            player = PlayerView(title, url, on_back=self.back_from_player, live=live)
+            player = PlayerView(
+                title, url, on_back=self.back_from_player, live=live, next_up=next_up
+            )
             self.show(player)
             return player
 
@@ -396,6 +400,13 @@ async def main(page: ft.Page) -> None:
         # Free the line's only connection even if the process lingers after the window.
         await app.close_account()
 
+    async def on_key(e: ft.KeyboardEvent) -> None:
+        # The player has no text fields, so keys only matter while it is showing.
+        player = app.streams.current
+        if isinstance(player, PlayerView):
+            await player.handle_key(e.key, e.ctrl, e.alt, e.meta)
+
+    page.on_keyboard_event = on_key
     page.on_close = on_close
     page.on_disconnect = on_close
     await app.start()
