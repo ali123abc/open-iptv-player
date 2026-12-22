@@ -42,3 +42,11 @@ Most changes are in pure-Python `iptv_core`, where Linux catches nearly every fa
 - Changes to `.github/` (workflows, CODEOWNERS) always need Ali.
 - Needs repo settings only Ali can change: allow auto-merge, the `AUTOMERGE_TOKEN`
   secret, and the ruleset's required checks.
+
+## Update, 22 Dec 2026: macOS paused
+
+Automatic runs (PRs, `main`, nightly, releases) test and build Windows and Linux only,
+because the Mac app is paused (issue #118) and GitHub's Mac runners often queue and cancel.
+A hand-started `build.yml` can still pick `macos` or `both`; a hand-started `ci.yml` has a
+`macos` switch. To turn Mac back on, restore `macos-latest` in the `ci.yml` matrix and
+make `build.yml` build `both` by default.
