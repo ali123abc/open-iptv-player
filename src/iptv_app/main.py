@@ -7,7 +7,7 @@ import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from typing import Literal
+from typing import Any, Literal
 
 import flet as ft
 
@@ -31,6 +31,8 @@ from iptv_core.cache import Catalogue, default_path
 from iptv_core.filters import CatalogueFilter
 from iptv_core.guide import GuideStore
 from iptv_core.models import LiveChannel, Movie, Series
+from iptv_core.progress import ProgressStore
+from iptv_core.progress import default_path as progress_path
 from iptv_core.recents import Recents
 from iptv_core.secrets import (
     SecretStoreError,
@@ -47,6 +49,13 @@ from iptv_core.version import __version__
 log = logging.getLogger(__name__)
 
 
+def episode_note(item: Movie | Series, title: str) -> str | None:
+    """The episode part of a player title (``"Series: 3. Name"``), for Recently watched."""
+    if isinstance(item, Series) and ": " in title:
+        return title.split(": ", 1)[1]
+    return None
+
+
 class App:
     def __init__(self, page: ft.Page) -> None:
         self.page = page
@@ -56,6 +65,7 @@ class App:
         self.favourites: favourites.Favourites | None = None
         self.recents: Recents | None = None
         self.guide: Guide | None = None
+        self.progress: ProgressStore | None = None
         self._guide_task: asyncio.Task[None] | None = None
         self._player_guide_task: asyncio.Task[None] | None = None
         self._update_task: asyncio.Task[None] | None = None
@@ -87,6 +97,7 @@ class App:
             favourites.Favourites, favourites.default_path(creds)
         )
         self.recents = await asyncio.to_thread(Recents, favourites.default_path(creds))
+        self.progress = await asyncio.to_thread(ProgressStore, progress_path(creds))
         view = self._build_home()
         self._guide_task = asyncio.create_task(self._start_guide())
         self._update_task = asyncio.create_task(self._check_for_update())
@@ -286,15 +297,21 @@ class App:
             None,
         )
 
-        async def play(title: str, url: str, next_up: NextUp | None = None) -> None:
+        async def play(
+            title: str, url: str, next_up: NextUp | None = None, **progress: Any
+        ) -> None:
             if owner is not None:  # also when opened from Search
-                await owner.record_watched(item)
-            await self.play(title, url, next_up=next_up)
+                await owner.record_watched(item, episode_note(item, title))
+            await self.play(title, url, next_up=next_up, **progress)
 
         if isinstance(item, Movie):
-            view = MovieDetailView(MovieDetail(self.client, item), play, self.back_to_home)
+            view = MovieDetailView(
+                MovieDetail(self.client, item), play, self.back_to_home, self.progress
+            )
         else:
-            view = SeriesDetailView(SeriesDetail(self.client, item), play, self.back_to_home)
+            view = SeriesDetailView(
+                SeriesDetail(self.client, item), play, self.back_to_home, self.progress
+            )
         if browser is not None and browser.favourites is not None:
 
             async def star() -> bool:
@@ -306,17 +323,26 @@ class App:
         await view.start()
 
     async def play(
-        self, title: str, url: str, live: bool = False, next_up: NextUp | None = None
+        self,
+        title: str,
+        url: str,
+        live: bool = False,
+        key: str | None = None,
+        start: float = 0.0,
+        next_up: NextUp | None = None,
     ) -> None:
         self._stop_player_guide()  # a line still on its way belongs to the old stream
 
-        async def start() -> PlayerView:
+        async def open_player() -> PlayerView:
             # Runs only after the previous stream has been released.
             player = PlayerView(
                 title,
                 url,
                 on_back=self.back_from_player,
                 live=live,
+                progress=self.progress if key else None,
+                key=key,
+                start_at=start,
                 next_up=next_up,
                 autoplay_next=self.settings.autoplay_next,
             )
@@ -324,7 +350,7 @@ class App:
             return player
 
         try:
-            await self.streams.open(start)
+            await self.streams.open(open_player)
         except Exception:
             log.warning("Could not start the player")
             await self.back_from_player()
@@ -333,8 +359,11 @@ class App:
     async def back_from_player(self) -> None:
         """Back to the movie or series page the stream came from, else the home view."""
         self._stop_player_guide()
-        await self.streams.close()
+        await self.streams.close()  # the player saves where it stopped as it is released
         if self.detail_view is not None:
+            refresh = getattr(self.detail_view, "refresh_progress", None)
+            if refresh is not None:
+                await refresh()
             self.show(self.detail_view)
         elif self.home is not None:
             self.show(self.home)
@@ -375,6 +404,9 @@ class App:
             self.favourites.close()
         if self.recents:
             self.recents.close()
+        if self.progress:
+            self.progress.close()
+            self.progress = None
         if self._guide_task:
             self._guide_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

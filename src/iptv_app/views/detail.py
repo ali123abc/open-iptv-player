@@ -7,13 +7,14 @@ from collections.abc import Awaitable, Callable
 
 import flet as ft
 
-from iptv_app.detail import MovieDetail, SeriesDetail, format_duration, next_episode
+from iptv_app.detail import MovieDetail, SeriesDetail, format_clock, format_duration, next_episode
 from iptv_app.playback import NextUp
 from iptv_app.theme import metrics
 from iptv_core.models import Episode
+from iptv_core.progress import Progress, ProgressStore, episode_key, movie_key
 
-Play = Callable[[str, str], Awaitable[None]]  # (title, url)
-PlayEpisode = Callable[[str, str, NextUp | None], Awaitable[None]]
+# (title, url), plus key=, start= and next_up= when they apply
+Play = Callable[..., Awaitable[None]]
 Back = Callable[[], Awaitable[None]]
 Star = Callable[[], Awaitable[bool]]  # toggles; returns whether it is a favourite now
 
@@ -195,22 +196,58 @@ class _DetailView(ft.Container):
 
 
 class MovieDetailView(_DetailView):
-    def __init__(self, detail: MovieDetail, on_play: Play, on_back: Back) -> None:
+    def __init__(
+        self,
+        detail: MovieDetail,
+        on_play: Play,
+        on_back: Back,
+        progress: ProgressStore | None = None,
+    ) -> None:
         super().__init__(detail.movie.name, on_back)
         self.detail = detail
         self.on_play = on_play
+        self.store = progress
+        self.saved: Progress | None = None
 
         async def play(_: ft.Event[ft.Button]) -> None:
             await self.play()
+
+        async def start_over(_: ft.Event[ft.Button]) -> None:
+            await self.play(from_start=True)
 
         # Disabled until the details load, so Play uses the detail's container.
         self.play_button = ft.FilledButton(
             "Play", icon=ft.Icons.PLAY_ARROW, on_click=play, disabled=True, height=48
         )
-        self.actions.controls = [self.play_button]
+        self.start_over_button = ft.OutlinedButton(
+            "Start over", icon=ft.Icons.REPLAY, on_click=start_over, visible=False, height=48
+        )
+        self.actions.controls = [self._buttons()]
 
-    async def play(self) -> None:
-        await self.on_play(self.detail.movie.name, self.detail.url())
+    def _buttons(self) -> ft.Control:
+        return ft.Row([self.play_button, self.start_over_button], spacing=metrics().gap_small)
+
+    async def refresh_progress(self) -> None:
+        """Relabel Play as Resume when a saved position exists."""
+        self.saved = None
+        if self.store is not None:
+            self.saved = await self.store.get(movie_key(self.detail.movie.stream_id))
+        if self.saved is not None:
+            self.play_button.content = f"Resume from {format_clock(self.saved.position)}"
+        else:
+            self.play_button.content = "Play"
+        self.start_over_button.visible = self.saved is not None
+        with contextlib.suppress(RuntimeError):  # not on screen
+            self.play_button.update()
+            self.start_over_button.update()
+
+    async def play(self, from_start: bool = False) -> None:
+        title, url = self.detail.movie.name, self.detail.url()
+        if self.store is None:
+            await self.on_play(title, url)
+            return
+        start = 0.0 if from_start or self.saved is None else self.saved.position
+        await self.on_play(title, url, key=movie_key(self.detail.movie.stream_id), start=start)
 
     async def start(self) -> None:
         await self.detail.load()
@@ -220,8 +257,9 @@ class MovieDetailView(_DetailView):
         director = info.director if info else None
         people = [f"Cast: {cast}"] if cast else []
         people += [f"Director: {director}"] if director else []
+        await self.refresh_progress()
         self.actions.controls = [
-            self.play_button,
+            self._buttons(),
             *(ft.Text(line, color=ft.Colors.ON_SURFACE_VARIANT) for line in people),
         ]
         self.play_button.disabled = False  # playable even when the details failed
@@ -231,10 +269,18 @@ class MovieDetailView(_DetailView):
 class SeriesDetailView(_DetailView):
     list_below = True
 
-    def __init__(self, detail: SeriesDetail, on_play: PlayEpisode, on_back: Back) -> None:
+    def __init__(
+        self,
+        detail: SeriesDetail,
+        on_play: Play,
+        on_back: Back,
+        progress: ProgressStore | None = None,
+    ) -> None:
         super().__init__(detail.series.name, on_back)
         self.detail = detail
         self.on_play = on_play
+        self.store = progress
+        self.saved: dict[str, Progress] = {}
         self.seasons = ft.Dropdown(
             label="Season",
             width=220,
@@ -254,6 +300,16 @@ class SeriesDetailView(_DetailView):
         self.seasons.value = str(d.season) if d.season is not None else None
         self.seasons.visible = bool(d.seasons)
         self.actions.controls = [self.seasons, self.episodes]
+        await self.refresh_progress()
+        self._show_episodes()
+        self._redraw()
+
+    async def refresh_progress(self) -> None:
+        """Mark episodes that were started, so they resume where they stopped."""
+        if self.store is None:
+            return
+        keys = {episode_key(e.id) for e in self.detail.episodes}
+        self.saved = {p.key: p for p in await self.store.recent(limit=400) if p.key in keys}
         self._show_episodes()
         self._redraw()
 
@@ -263,10 +319,19 @@ class SeriesDetailView(_DetailView):
     def _row(self, episode: Episode) -> ft.Control:
         d = self.detail
 
-        async def play(_: ft.Event[ft.ListTile]) -> None:
-            await self._play_episode(episode)
+        key = episode_key(episode.id)
+        saved = self.saved.get(key)
+
+        async def play(_: ft.Event[ft.ListTile], from_start: bool = False) -> None:
+            await self._play_episode(episode, from_start)
+
+        async def start_over(_: ft.Event[ft.IconButton]) -> None:
+            await play(_, from_start=True)
 
         length = format_duration(episode.duration_secs)
+        if saved is not None:
+            resume = f"Resume from {format_clock(saved.position)}"
+            length = f"{resume} · {length}" if length else resume
         return ft.ListTile(
             leading=ft.Icon(ft.Icons.PLAY_CIRCLE_OUTLINE),
             title=ft.Text(
@@ -278,20 +343,32 @@ class SeriesDetailView(_DetailView):
             bgcolor=ft.Colors.SURFACE_CONTAINER,
             margin=ft.Margin.only(bottom=metrics().gap_small),
             subtitle=ft.Text(length) if length else None,
+            trailing=(
+                ft.IconButton(ft.Icons.REPLAY, tooltip="Start over", on_click=start_over)
+                if saved is not None
+                else None
+            ),
             on_click=play,
         )
 
-    async def _play_episode(self, episode: Episode) -> None:
+    async def _play_episode(self, episode: Episode, from_start: bool = False) -> None:
         d = self.detail
         following = next_episode(d.info, episode) if d.info is not None else None
         next_up = None
         if following is not None:
 
             async def play_next() -> None:
-                await self._play_episode(following)
+                await self._play_episode(following, from_start=True)
 
             next_up = NextUp(d.episode_title(following), play_next)
-        await self.on_play(d.episode_title(episode), d.url(episode), next_up)
+        title, url = d.episode_title(episode), d.url(episode)
+        if self.store is None:
+            await self.on_play(title, url, next_up=next_up)
+            return
+        key = episode_key(episode.id)
+        saved = self.saved.get(key)
+        start = 0.0 if from_start or saved is None else saved.position
+        await self.on_play(title, url, next_up=next_up, key=key, start=start)
 
     async def _season_chosen(self, _: ft.Event[ft.Dropdown]) -> None:
         if self.seasons.value is not None:

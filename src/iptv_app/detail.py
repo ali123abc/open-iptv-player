@@ -27,6 +27,14 @@ def format_duration(secs: int | None) -> str | None:
     return f"{hours} h {minutes} min" if hours else f"{minutes} min"
 
 
+def format_clock(secs: float) -> str:
+    """``754`` → ``"12:34"``; an hour or more → ``"1:02:03"``. For resume labels."""
+    total = max(int(secs), 0)
+    hours, rest = divmod(total, 3600)
+    minutes, seconds = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
+
+
 def next_episode(info: SeriesInfo, current: Episode) -> Episode | None:
     """The episode after ``current``: next in its season, else the next season's first.
 
