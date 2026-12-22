@@ -15,6 +15,11 @@ on:
         type: choice
         options: [both, windows, macos]
         default: both
+      mac_runner:
+        description: Mac machine to build on (try the other one when the first never starts)
+        type: choice
+        options: [macos-latest, macos-15-intel]
+        default: macos-latest
       pr:
         description: PR number to comment on (blank = the open PR for this branch)
         type: string
@@ -47,8 +52,8 @@ jobs:
         include: >-
           ${{ fromJSON(
             inputs.targets == 'windows' && '[{"os":"windows-latest","target":"windows"}]'
-            || inputs.targets == 'macos' && '[{"os":"macos-latest","target":"macos"}]'
-            || '[{"os":"macos-latest","target":"macos"},{"os":"windows-latest","target":"windows"}]'
+            || inputs.targets == 'macos' && format('[{{"os":"{0}","target":"macos"}}]', inputs.mac_runner)
+            || format('[{{"os":"{0}","target":"macos"}},{{"os":"windows-latest","target":"windows"}}]', inputs.mac_runner || 'macos-latest')
           ) }}
     steps:
       - uses: actions/checkout@v7
