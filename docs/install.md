@@ -6,7 +6,13 @@ The app checks for newer releases once a day and links you to them (ADR 0014).
 
 The builds are not signed yet (issue #73), so the first launch needs one extra step.
 
-## macOS
+## macOS (experimental)
+
+Windows is the supported version of 1.0. The Mac app is experimental: on an older Intel
+MacBook the video flashes and lags badly (issue #118), and the Mac download can be missing
+from a release when GitHub's Mac build machines are busy. Mac work is paused until it can
+be tested on a newer Apple silicon Mac.
+
 
 1. Download `Open-IPTV-Player-<version>-macos.dmg` and open it.
 2. Drag **Open IPTV Player** onto the **Applications** shortcut.

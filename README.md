@@ -48,9 +48,13 @@ cannot remove material from a third-party provider's service.
 
 ## Install
 
-Download the macOS disk image or the Windows setup from the
+Download the Windows setup from the
 [latest release](https://github.com/ali123abc/open-iptv-player/releases/latest).
-The apps are not code-signed yet, so the first launch needs one extra step:
+**Windows is the supported version.** A macOS disk image is built too, but the Mac app is
+**experimental**: on an older Intel MacBook the video flashes and lags badly
+([issue #118](https://github.com/ali123abc/open-iptv-player/issues/118)). Mac work is
+paused until it can be tested on a newer Apple silicon Mac, and the Mac download may be
+missing from a release if GitHub's Mac build machines are busy. The apps are not code-signed yet, so the first launch needs one extra step:
 
 - **macOS:** System Settings > Privacy & Security > **Open Anyway**, or run
   `xattr -dr com.apple.quarantine "/Applications/Open IPTV Player.app"`.
@@ -60,7 +64,7 @@ Full steps, updating and uninstalling: [docs/install.md](docs/install.md).
 
 ## Status
 
-Working towards 1.0 for macOS and Windows. See [docs/plan.md](docs/plan.md) for the
+Version 1.0 is a Windows release; macOS is experimental (see above). See [docs/plan.md](docs/plan.md) for the
 plan and roadmap.
 
 ## Quick start (development)
