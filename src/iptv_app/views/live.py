@@ -74,6 +74,7 @@ class LiveView(ft.Container):
         self.on_category_opened = on_category_opened
         self.start_category = start_category
         self._search_task: asyncio.Task[None] | None = None
+        self._started = False
 
         self.categories = ft.ListView(item_extent=CATEGORY_HEIGHT, expand=True)
         self.channels = ft.ListView(item_extent=ROW_HEIGHT, expand=True)
@@ -119,6 +120,10 @@ class LiveView(ft.Container):
                 task.cancel()
 
     async def start(self) -> None:
+        """Load and show the list. Only once, and only after the view is on the page."""
+        if self._started:
+            return
+        self._started = True
         await self.browser.load_categories()
         if not self.browser.categories:
             await self._sync(force=True)

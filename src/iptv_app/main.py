@@ -144,8 +144,7 @@ class App:
         if self.live_view is not None:
             self.live_view.close()
         view = self._build_home(selected=len(self.sections) - 1)
-        self.live_view = view
-        await view.start()
+        self.live_view = view  # its list loads when its section is opened: it is off the page now
         await self._guide_to_screen()
 
     async def set_check_updates(self, enabled: bool) -> None:
@@ -237,7 +236,7 @@ class App:
         view = self.sections[index]
         self.section.content = view
         self.section.update()
-        if isinstance(view, VodView):
+        if isinstance(view, LiveView | VodView):
             await view.start()
 
     async def play_channel(self, channel: LiveChannel) -> None:
