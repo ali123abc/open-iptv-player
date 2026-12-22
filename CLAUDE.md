@@ -88,6 +88,10 @@ Credits are limited, so use the cheapest model that can do the job:
   nightly, not on feature PRs. If a change is platform-specific (paths, encodings,
   keychain, packaging), add the `full-ci` label before your next push, or run the CI
   workflow by hand on the branch, and check the macOS and Windows results yourself.
+- When Ali must try a build by hand (`needs-human`), start `build.yml` on the branch with
+  the platform needed: `gh workflow run build.yml --ref <branch> -f targets=windows` (or
+  `macos`, `both`). Each platform comments its own direct download link on the PR when it
+  finishes. Link that comment to Ali; do not send him to the run page.
 - When a nightly or `main` run fails, fix it before starting new work.
 - Before asking Ali to approve or merge anything, wait until every check on the PR has
   finished and passed. Investigate and fix failures yourself (re-run once at most for
