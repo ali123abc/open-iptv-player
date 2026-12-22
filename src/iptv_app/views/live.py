@@ -19,8 +19,11 @@ from iptv_app.views.parts import (
     search_field,
     section_header,
     skeleton_rows,
+    sync_progress_fraction,
+    sync_progress_text,
     try_again_button,
 )
+from iptv_core.cache import SyncProgress
 from iptv_core.models import LiveChannel
 
 clock = time.time  # replaced in tests
@@ -125,7 +128,17 @@ class LiveView(ft.Container):
         if not self.browser.categories:
             self.channels.controls = skeleton_rows()
         self.update()
-        error = await self.browser.refresh_if_stale(force=force)
+        first_load = not self.browser.categories
+        self.progress.value = None
+
+        def on_progress(p: SyncProgress) -> None:
+            if not first_load:
+                return
+            self.progress.value = sync_progress_fraction(p)
+            self.message.value = sync_progress_text("channels", p)
+            self.update()
+
+        error = await self.browser.refresh_if_stale(force=force, on_progress=on_progress)
         self.progress.visible = False
         self.message.value = error or ""
         self.retry.visible = bool(error)

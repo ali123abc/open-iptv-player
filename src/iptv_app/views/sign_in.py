@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -17,6 +18,7 @@ HTTP_WARNING = (
 )
 
 FORM_WIDTH = 440
+NOTICE_SECONDS = 2.5  # how long a sign-in warning stays up before the app opens
 
 
 def sign_in_view(on_signed_in: Callable[[Credentials], Awaitable[None]]) -> ft.Control:
@@ -69,6 +71,11 @@ def sign_in_view(on_signed_in: Callable[[Credentials], Awaitable[None]]) -> ft.C
             status.color = ft.Colors.ERROR
             status.update()
             return
+        if result.notice:
+            status.value = result.notice
+            status.color = ft.Colors.ON_SURFACE_VARIANT
+            status.update()
+            await asyncio.sleep(NOTICE_SECONDS)
         await on_signed_in(creds)
 
     server.on_change = on_server_change

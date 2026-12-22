@@ -8,13 +8,13 @@ categories and titles pass through the language filter (``iptv_core.filters``).
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
 from iptv_app.live_browser import FAVOURITES, RECENT
 from iptv_core import AuthError, XtreamClient, XtreamError
-from iptv_core.cache import Catalogue, Item
+from iptv_core.cache import Catalogue, Item, SyncProgress
 from iptv_core.favourites import Favourites
 from iptv_core.filters import CatalogueFilter
 from iptv_core.models import Category, Movie, Series
@@ -88,7 +88,9 @@ class VodBrowser:
             self.favourite_ids.discard(_id(item))
         return starred
 
-    async def refresh_if_stale(self, force: bool = False) -> str | None:
+    async def refresh_if_stale(
+        self, force: bool = False, on_progress: Callable[[SyncProgress], None] | None = None
+    ) -> str | None:
         """Sync this kind when the cache is old. Returns an error message, if any.
 
         On failure the cached list stays usable.
@@ -97,7 +99,7 @@ class VodBrowser:
             return None
         noun = NOUN[self.kind]
         try:
-            await self.catalogue.sync(self.client, kinds=[self.kind])
+            await self.catalogue.sync(self.client, kinds=[self.kind], on_progress=on_progress)
         except AuthError:
             return (
                 "The server no longer accepts this account (it may have expired). "

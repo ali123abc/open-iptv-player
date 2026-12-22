@@ -8,6 +8,7 @@ from typing import Any
 import flet as ft
 
 from iptv_app.theme import metrics
+from iptv_core.cache import SyncProgress
 
 RAIL_WIDTH = 96
 CATEGORY_WIDTH = 236
@@ -104,3 +105,18 @@ def skeleton_tiles(count: int = 18) -> list[ft.Control]:
 def try_again_button(on_click: Handler) -> ft.TextButton:
     """Hidden until a load fails; offers another go."""
     return ft.TextButton("Try again", icon=ft.Icons.REFRESH, on_click=on_click, visible=False)
+
+
+def sync_progress_text(noun: str, progress: SyncProgress) -> str:
+    """What a first load has fetched so far, from real counts (no guessed percentage)."""
+    if progress.total == 0:
+        return f"Loading {noun}…"
+    return (
+        f"Loading {noun}… {progress.done} of {progress.total} categories, "
+        f"{progress.items:,} titles so far"
+    )
+
+
+def sync_progress_fraction(progress: SyncProgress) -> float | None:
+    """0..1 share of categories fetched, or ``None`` while the category list is unknown."""
+    return progress.done / progress.total if progress.total else None
