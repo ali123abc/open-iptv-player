@@ -27,3 +27,4 @@ jobs:
       # build.yml asks for write so it can attach files to a release; with an empty
       # tag_name it only uploads workflow artifacts.
       contents: write
+      pull-requests: write # build.yml's test-download comment (manual runs only)
