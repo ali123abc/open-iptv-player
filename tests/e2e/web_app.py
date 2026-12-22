@@ -40,7 +40,7 @@ def main(port: int, data_dir: Path) -> None:
 
     from iptv_app.main import main as app_main
 
-    ft.run(app_main, view=ft.AppView.WEB_BROWSER, port=port, assets_dir=None)
+    ft.run(app_main, view=ft.AppView.WEB_BROWSER, host="127.0.0.1", port=port, assets_dir=None)
 
 
 if __name__ == "__main__":
