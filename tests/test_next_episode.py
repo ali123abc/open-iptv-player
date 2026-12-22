@@ -136,3 +136,15 @@ async def test_episode_rows_hand_the_player_the_following_episode(
     assert title == "Demo: 1. Pilot" and next_up is not None and next_up.title == "Demo: 1. Back"
     await next_up.play()  # starts season 2's episode, which is the last
     assert plays[-1][0] == "Demo: 1. Back" and plays[-1][1] is None
+
+
+async def test_a_second_end_event_or_play_now_starts_the_episode_once() -> None:
+    started: list[str] = []
+    player = _player(started)
+    player.video.on_complete(None)
+    first = player._countdown
+    player.video.on_complete(None)  # a repeated event during the countdown
+    assert player._countdown is first
+    await player.play_next()  # "Play now" cancels the timer
+    await asyncio.sleep(0)
+    assert started == ["next"] and first is not None and first.cancelled()
