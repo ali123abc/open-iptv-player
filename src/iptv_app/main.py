@@ -7,7 +7,7 @@ import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from typing import Literal
+from typing import Any, Literal
 
 import flet as ft
 
@@ -183,6 +183,7 @@ class App:
             kind,
             CatalogueFilter.from_settings(self.settings),
             favourites=self.favourites,
+            recents=self.recents,
         )
         return VodView(
             browser,
@@ -229,17 +230,28 @@ class App:
         if self.client is None:
             return
         view: MovieDetailView | SeriesDetailView
+        section = self.section.content
+        browser = section.browser if isinstance(section, VodView) else None
+        kind: VodKind = "movie" if isinstance(item, Movie) else "series"
+        owner = next(
+            (s.browser for s in self.sections if isinstance(s, VodView) and s.browser.kind == kind),
+            None,
+        )
+
+        async def play(title: str, url: str, **progress: Any) -> None:
+            if owner is not None:  # also when opened from Search
+                await owner.record_watched(item)
+            await self.play(title, url, **progress)
+
         if isinstance(item, Movie):
             view = MovieDetailView(
-                MovieDetail(self.client, item), self.play, self.back_to_home, self.progress
+                MovieDetail(self.client, item), play, self.back_to_home, self.progress
             )
         else:
             view = SeriesDetailView(
-                SeriesDetail(self.client, item), self.play, self.back_to_home, self.progress
+                SeriesDetail(self.client, item), play, self.back_to_home, self.progress
             )
-        section = self.section.content
-        if isinstance(section, VodView) and section.browser.favourites is not None:
-            browser = section.browser
+        if browser is not None and browser.favourites is not None:
 
             async def star() -> bool:
                 return await browser.toggle_favourite(item)

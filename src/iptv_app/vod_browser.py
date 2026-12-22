@@ -12,12 +12,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from iptv_app.live_browser import FAVOURITES
+from iptv_app.live_browser import FAVOURITES, RECENT
 from iptv_core import AuthError, XtreamClient, XtreamError
 from iptv_core.cache import Catalogue, Item, SyncProgress
 from iptv_core.favourites import Favourites
 from iptv_core.filters import CatalogueFilter
 from iptv_core.models import Category, Movie, Series
+from iptv_core.recents import Recents
 from iptv_core.redact import redact
 
 log = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ class VodBrowser:
     items: list[Movie | Series] = field(default_factory=list)
     has_more: bool = False
     favourites: Favourites | None = None
+    recents: Recents | None = None
     favourite_ids: set[int] = field(default_factory=set)
     searching: bool = False
     _offset: int = 0
@@ -52,10 +54,25 @@ class VodBrowser:
             self.favourite_ids = await self.favourites.ids(self.kind)
 
     def sidebar(self) -> list[Category]:
-        """The categories to list: Favourites first (when kept), then the provider's."""
-        if self.favourites is None:
-            return self.categories
-        return [Category(category_id=FAVOURITES, category_name="Favourites"), *self.categories]
+        """The categories to list: Favourites and Recent first (when kept), then the provider's."""
+        own: list[Category] = []
+        if self.favourites is not None:
+            own.append(Category(category_id=FAVOURITES, category_name="Favourites"))
+        if self.recents is not None:
+            own.append(Category(category_id=RECENT, category_name="Recently watched"))
+        return [*own, *self.categories]
+
+    async def record_watched(self, item: Movie | Series) -> None:
+        """Remember a played title; Recently watched shows it next time it opens."""
+        if self.recents is None:
+            return
+        try:
+            await self.recents.record_title(item)
+        except Exception as exc:  # history must never stop a title from playing
+            log.warning("Could not save the recent title: %s", type(exc).__name__)
+            return
+        if self.category_id == RECENT and not self.searching:
+            self.items = await self.recents.titles(self.kind)
 
     def is_favourite(self, item: Movie | Series) -> bool:
         return _id(item) in self.favourite_ids
@@ -110,6 +127,11 @@ class VodBrowser:
             if self.favourites and not self.items:
                 saved = await self.favourites.items(self.kind)
                 self.items = [i for i in saved if isinstance(i, Movie | Series)]
+            self.has_more = False
+            return
+        if self.category_id == RECENT:
+            if self.recents and not self.items:
+                self.items = await self.recents.titles(self.kind)
             self.has_more = False
             return
         page = await self.catalogue.items_in_category(
