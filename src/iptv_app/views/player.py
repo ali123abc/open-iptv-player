@@ -100,7 +100,9 @@ class PlayerView(ft.Container):
         key: str | None = None,
         start_at: float = 0.0,
         next_up: NextUp | None = None,
+        autoplay_next: bool = True,
     ) -> None:
+        self.autoplay_next = autoplay_next
         self.title = title
         self.next_up = next_up
         self._countdown: asyncio.Task[None] | None = None
@@ -261,8 +263,8 @@ class PlayerView(ft.Container):
         """
         if str(e.data).lower() != "true":
             return
-        if self.next_up is None or self._countdown is not None:
-            return
+        if self.next_up is None or not self.autoplay_next or self._countdown is not None:
+            return  # with autoplay off, the Next button is still there
         self.video.fullscreen = False  # the card sits in the window, not over full screen
         with contextlib.suppress(RuntimeError):  # not on screen
             self.video.update()

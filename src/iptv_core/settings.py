@@ -31,6 +31,8 @@ class Settings(BaseModel):
     update_checked_at: float = 0.0
     notified_version: str = ""
     """Newest release already announced, so each one is shown once."""
+    autoplay_next: bool = True
+    """Start the next episode a few seconds after one ends (cancellable)."""
     theme: str = "late_show"
     """Key of the chosen theme (ADR 0013). The app falls back if it doesn't know it."""
 
