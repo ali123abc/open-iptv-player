@@ -57,9 +57,11 @@ def episode_note(item: Movie | Series, title: str) -> str | None:
 
 
 class App:
-    def __init__(self, page: ft.Page) -> None:
+    def __init__(self, page: ft.Page, live_format: Literal["ts", "m3u8"] | None = None) -> None:
         self.page = page
         self.settings: Settings = load_settings()
+        if live_format:  # the web trial: Safari plays HLS, not raw TS
+            self.settings = self.settings.model_copy(update={"live_format": live_format})
         self.client: XtreamClient | None = None
         self.catalogue: Catalogue | None = None
         self.favourites: favourites.Favourites | None = None
@@ -447,10 +449,10 @@ class App:
         self.show_sign_in()
 
 
-async def main(page: ft.Page) -> None:
+async def main(page: ft.Page, live_format: Literal["ts", "m3u8"] | None = None) -> None:
     page.title = "Open IPTV Player"
     page.padding = 0  # the side rail reaches the window's edges
-    app = App(page)
+    app = App(page, live_format)
     apply_theme(page, find_theme(app.settings.theme))
 
     async def on_close(_: ft.Event[ft.Page]) -> None:
