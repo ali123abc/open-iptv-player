@@ -413,4 +413,5 @@ class PlayerView(ft.Container):
             duration = (await self.video.get_duration()).in_seconds
             await self._progress.save(self._key, float(position), float(duration))
         except Exception as exc:
-            log.debug("Could not save watch progress: %s", type(exc).__name__)
+            # Visible in the log: a silent failure here once hid that nothing was being saved.
+            log.warning("Could not save watch progress: %s", type(exc).__name__)

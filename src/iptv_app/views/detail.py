@@ -233,9 +233,9 @@ class MovieDetailView(_DetailView):
         if self.store is not None:
             self.saved = await self.store.get(movie_key(self.detail.movie.stream_id))
         if self.saved is not None:
-            self.play_button.text = f"Resume from {format_clock(self.saved.position)}"
+            self.play_button.content = f"Resume from {format_clock(self.saved.position)}"
         else:
-            self.play_button.text = "Play"
+            self.play_button.content = "Play"
         self.start_over_button.visible = self.saved is not None
         with contextlib.suppress(RuntimeError):  # not on screen
             self.play_button.update()

@@ -49,6 +49,13 @@ from iptv_core.version import __version__
 log = logging.getLogger(__name__)
 
 
+def episode_note(item: Movie | Series, title: str) -> str | None:
+    """The episode part of a player title (``"Series: 3. Name"``), for Recently watched."""
+    if isinstance(item, Series) and ": " in title:
+        return title.split(": ", 1)[1]
+    return None
+
+
 class App:
     def __init__(self, page: ft.Page) -> None:
         self.page = page
@@ -285,7 +292,7 @@ class App:
             title: str, url: str, next_up: NextUp | None = None, **progress: Any
         ) -> None:
             if owner is not None:  # also when opened from Search
-                await owner.record_watched(item)
+                await owner.record_watched(item, episode_note(item, title))
             await self.play(title, url, next_up=next_up, **progress)
 
         if isinstance(item, Movie):

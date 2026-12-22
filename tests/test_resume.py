@@ -45,13 +45,13 @@ async def test_movie_offers_resume_and_start_over(
         MovieDetail(client, Movie(stream_id=501, name="Demo Film")), play, back, store
     )
     await view.start()
-    assert view.play_button.text == "Play" and not view.start_over_button.visible
+    assert view.play_button.content == "Play" and not view.start_over_button.visible
     await view.play()
     assert played[-1][2] == {"key": movie_key(501), "start": 0.0}
 
     await store.save(movie_key(501), 754, 6000)
     await view.refresh_progress()
-    assert view.play_button.text == "Resume from 12:34" and view.start_over_button.visible
+    assert view.play_button.content == "Resume from 12:34" and view.start_over_button.visible
     await view.play()
     assert played[-1][2]["start"] == 754
     await view.play(from_start=True)
@@ -71,7 +71,6 @@ async def test_episode_resumes_where_it_stopped(
     first = view.detail.episodes[0]
     await store.save(episode_key(first.id), 300, 2700)
     await view.refresh_progress()
-    view._show_episodes()
     tile = cast(ft.ListTile, view.episodes.controls[0])
     assert "Resume from 5:00" in cast(ft.Text, tile.subtitle).value
     assert tile.trailing is not None
