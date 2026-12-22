@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.0.0](https://github.com/ali123abc/open-iptv-player/compare/open-iptv-player-v0.3.0...open-iptv-player-v1.0.0) (2026-12-22)
+
+
+### Features
+
+* autoplay switch and About section in Settings ([#111](https://github.com/ali123abc/open-iptv-player/issues/111)) ([69469fc](https://github.com/ali123abc/open-iptv-player/commit/69469fc42b8f45d067955792a829c4b8030fe98d))
+* Continue watching list for films and series ([#112](https://github.com/ali123abc/open-iptv-player/issues/112)) ([24e2974](https://github.com/ali123abc/open-iptv-player/commit/24e2974b8251be532397a6fec2624da30b8bb220))
+* next episode button and autoplay ([#107](https://github.com/ali123abc/open-iptv-player/issues/107)) ([8c97e0c](https://github.com/ali123abc/open-iptv-player/commit/8c97e0ce0b55dc8079dd6ec7db543f93c19906a2))
+* resume films and episodes where you left off ([#98](https://github.com/ali123abc/open-iptv-player/issues/98)) ([c07a525](https://github.com/ali123abc/open-iptv-player/commit/c07a525c109e074d02db1e744f2b52b519c90686))
+* settings screen with theme picker (Late Show, Signal, Ident) ([#105](https://github.com/ali123abc/open-iptv-player/issues/105)) ([bce15b7](https://github.com/ali123abc/open-iptv-player/commit/bce15b7b588f089196a5aed615dd7c20dcd677aa))
+* show first-load progress and clearer sign-in errors ([#96](https://github.com/ali123abc/open-iptv-player/issues/96)) ([a6bb1fd](https://github.com/ali123abc/open-iptv-player/commit/a6bb1fd5dd2a431586b3eb1cd2ef1834fabceded))
+* subtitle toggle and recently watched movies and series ([#97](https://github.com/ali123abc/open-iptv-player/issues/97)) ([d7dbb9f](https://github.com/ali123abc/open-iptv-player/commit/d7dbb9f29b4f63795409c296494b9afaa56a6adc))
+
+
+### Bug Fixes
+
+* lighten full-screen player overlay to cut flashing and lag on older Macs ([#90](https://github.com/ali123abc/open-iptv-player/issues/90)) ([978edd5](https://github.com/ali123abc/open-iptv-player/commit/978edd5a801f3d4938b079cb1c8339c1461a1479))
+
+
+### Documentation
+
+* explain why the project exists, add disclaimer and licence notes ([#109](https://github.com/ali123abc/open-iptv-player/issues/109)) ([8b78ebe](https://github.com/ali123abc/open-iptv-player/commit/8b78ebe8e0946ead601b3cb791280e32c606f023))
+* release 1.0 for Windows, mark macOS experimental ([#119](https://github.com/ali123abc/open-iptv-player/issues/119)) ([1928af5](https://github.com/ali123abc/open-iptv-player/commit/1928af5e62c54caa4d42d62bf8ef1fc0322bad14))
+
 ## [0.3.0](https://github.com/ali123abc/open-iptv-player/compare/open-iptv-player-v0.2.0...open-iptv-player-v0.3.0) (2026-12-22)
 
 
