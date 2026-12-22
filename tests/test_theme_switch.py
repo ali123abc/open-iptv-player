@@ -118,7 +118,7 @@ async def test_an_empty_choice_is_ignored() -> None:
     async def never(*_: object) -> None:
         raise AssertionError
 
-    view = SettingsView("late_show", True, never, never, never)
+    view = SettingsView("late_show", True, True, never, never, never, never)
     view.themes.value = None
     await cast(Any, view.themes.on_change)(None)
 
@@ -153,3 +153,9 @@ async def test_switching_theme_with_the_real_screens_off_the_page(
         assert all(not s._started for s in app.sections if isinstance(s, VodView))
     finally:
         catalogue.close()
+
+
+async def test_autoplay_setting_is_saved(app: App) -> None:
+    assert app.settings.autoplay_next is True  # on by default
+    await app.set_autoplay(False)
+    assert load_settings(app.settings_path).autoplay_next is False  # type: ignore[attr-defined]

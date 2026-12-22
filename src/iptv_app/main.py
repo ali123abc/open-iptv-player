@@ -114,8 +114,10 @@ class App:
         settings = SettingsView(
             self.settings.theme,
             self.settings.check_updates,
+            self.settings.autoplay_next,
             self.change_theme,
             self.set_check_updates,
+            self.set_autoplay,
             self.sign_out,
         )
         self.sections = [view, self._vod_view("movie"), self._vod_view("series"), search, settings]
@@ -146,6 +148,13 @@ class App:
         view = self._build_home(selected=len(self.sections) - 1)
         self.live_view = view  # its list loads when its section is opened: it is off the page now
         await self._guide_to_screen()
+
+    async def set_autoplay(self, enabled: bool) -> None:
+        self.settings.autoplay_next = enabled
+        try:
+            await asyncio.to_thread(save_settings, self.settings)
+        except OSError:
+            log.warning("Could not save the autoplay setting")
 
     async def set_check_updates(self, enabled: bool) -> None:
         self.settings.check_updates = enabled
@@ -304,7 +313,12 @@ class App:
         async def start() -> PlayerView:
             # Runs only after the previous stream has been released.
             player = PlayerView(
-                title, url, on_back=self.back_from_player, live=live, next_up=next_up
+                title,
+                url,
+                on_back=self.back_from_player,
+                live=live,
+                next_up=next_up,
+                autoplay_next=self.settings.autoplay_next,
             )
             self.show(player)
             return player

@@ -7,7 +7,7 @@ from typing import Any, cast
 import flet as ft
 
 from iptv_app.theme import DEFAULT, THEMES
-from iptv_app.views.settings import SettingsView
+from iptv_app.views.settings import ABOUT, SettingsView
 
 
 class Calls:
@@ -20,12 +20,19 @@ class Calls:
     async def updates(self, enabled: bool) -> None:
         self.events.append(("updates", enabled))
 
+    async def autoplay(self, enabled: bool) -> None:
+        self.events.append(("autoplay", enabled))
+
     async def sign_out(self) -> None:
         self.events.append("sign_out")
 
 
-def make(calls: Calls, theme: str = DEFAULT.key, updates: bool = True) -> SettingsView:
-    return SettingsView(theme, updates, calls.theme, calls.updates, calls.sign_out)
+def make(
+    calls: Calls, theme: str = DEFAULT.key, updates: bool = True, autoplay: bool = True
+) -> SettingsView:
+    return SettingsView(
+        theme, updates, autoplay, calls.theme, calls.updates, calls.autoplay, calls.sign_out
+    )
 
 
 def test_every_registered_theme_is_offered_by_name() -> None:
@@ -53,3 +60,24 @@ async def test_update_switch_and_sign_out() -> None:
     await cast(Any, view.updates.on_change)(None)
     await cast(Any, view.sign_out.on_click)(None)
     assert calls.events == [("updates", False), "sign_out"]
+
+
+async def test_autoplay_switch_reports_and_the_about_text_is_shown() -> None:
+    calls = Calls()
+    view = make(calls, autoplay=True)
+    assert view.autoplay.value is True
+    view.autoplay.value = False
+    await cast(Any, view.autoplay.on_change)(None)
+    assert calls.events == [("autoplay", False)]
+    shown = [c.value for c in _texts(view) if isinstance(c.value, str)]
+    assert ABOUT in shown and "not affiliated" in ABOUT and "own account" in ABOUT
+
+
+def _texts(control: Any) -> list[ft.Text]:
+    found: list[ft.Text] = []
+    for child in (getattr(control, "content", None), *getattr(control, "controls", [])):
+        if isinstance(child, ft.Text):
+            found.append(child)
+        elif child is not None:
+            found += _texts(child)
+    return found

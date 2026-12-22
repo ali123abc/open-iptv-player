@@ -110,3 +110,10 @@ def test_guide_url_round_trip_and_failures(ring: MemoryKeyring) -> None:
     assert load_guide_url() is None
     with pytest.raises(SecretStoreError):
         save_guide_url(url)
+
+
+def test_an_older_settings_file_without_autoplay_defaults_to_on(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text('{"theme": "signal"}', encoding="utf-8")
+    loaded = load_settings(path)
+    assert loaded.autoplay_next is True and loaded.theme == "signal"
