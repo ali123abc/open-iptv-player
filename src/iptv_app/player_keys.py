@@ -1,0 +1,59 @@
+"""Keyboard shortcuts and skip maths for the player, free of widgets for testing."""
+
+from __future__ import annotations
+
+from enum import Enum
+
+SKIP_BACK = 10.0  # seconds
+SKIP_FORWARD = 30.0
+VOLUME_STEP = 10.0  # percent
+
+
+class Action(Enum):
+    PLAY_PAUSE = "play_pause"
+    FULLSCREEN = "fullscreen"
+    EXIT_FULLSCREEN = "exit_fullscreen"
+    MUTE = "mute"
+    SKIP_BACK = "skip_back"
+    SKIP_FORWARD = "skip_forward"
+    VOLUME_UP = "volume_up"
+    VOLUME_DOWN = "volume_down"
+
+
+_KEYS = {
+    " ": Action.PLAY_PAUSE,
+    "SPACE": Action.PLAY_PAUSE,
+    "F": Action.FULLSCREEN,
+    "ESCAPE": Action.EXIT_FULLSCREEN,
+    "M": Action.MUTE,
+    "ARROW LEFT": Action.SKIP_BACK,
+    "ARROW RIGHT": Action.SKIP_FORWARD,
+    "ARROW UP": Action.VOLUME_UP,
+    "ARROW DOWN": Action.VOLUME_DOWN,
+}
+# A live channel can't be moved through.
+_NOT_LIVE = {Action.SKIP_BACK, Action.SKIP_FORWARD}
+
+
+def action_for_key(
+    key: str, live: bool, ctrl: bool = False, alt: bool = False, meta: bool = False
+) -> Action | None:
+    """The player action for a key press, or None. Shortcuts with modifiers are left alone."""
+    if ctrl or alt or meta:
+        return None
+    action = _KEYS.get(key.upper())
+    if action in _NOT_LIVE and live:
+        return None
+    return action
+
+
+def skip_target(position: float, duration: float, delta: float) -> float:
+    """Where to seek, in seconds, kept inside the file."""
+    target = position + delta
+    if duration > 0:
+        target = min(target, duration)
+    return max(target, 0.0)
+
+
+def volume_after(volume: float, delta: float) -> float:
+    return min(max(volume + delta, 0.0), 100.0)

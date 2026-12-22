@@ -60,6 +60,18 @@ make run         # run the app (needs a display)
 - Do not add dependencies without saying why in the PR description.
 - Do not edit `CHANGELOG.md` by hand.
 
+## Which model for which work (cost)
+
+Credits are limited, so use the cheapest model that can do the job:
+
+- **Opus:** architecture decisions and hard debugging only. Rare.
+- **Sonnet 5.5:** the default. Feature tickets, UI work, reviews, CI fixes.
+- **Haiku 5.5:** docs, writing and triaging tickets, small mechanical fixes.
+- The GitHub workflows (`claude-review.yml`, `claude.yml`) run on Sonnet with a turn limit.
+- At most two threads at once. A thread stops when its milestone is done.
+- Overnight work runs as scheduled Sonnet runs that each take one or two
+  `agent-ready` tickets, then stop.
+
 ## CI and merging (ADR 0011)
 
 - Open a PR as a **draft** while you work. Drafts get the fast CI only: lint, mypy and
@@ -76,6 +88,10 @@ make run         # run the app (needs a display)
   nightly, not on feature PRs. If a change is platform-specific (paths, encodings,
   keychain, packaging), add the `full-ci` label before your next push, or run the CI
   workflow by hand on the branch, and check the macOS and Windows results yourself.
+- When Ali must try a build by hand (`needs-human`), start `build.yml` on the branch with
+  the platform needed: `gh workflow run build.yml --ref <branch> -f targets=windows` (or
+  `macos`, `both`). Each platform comments its own direct download link on the PR when it
+  finishes. Link that comment to Ali; do not send him to the run page.
 - When a nightly or `main` run fails, fix it before starting new work.
 - Before asking Ali to approve or merge anything, wait until every check on the PR has
   finished and passed. Investigate and fix failures yourself (re-run once at most for

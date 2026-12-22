@@ -8,27 +8,65 @@ from collections.abc import Awaitable, Callable
 
 import flet as ft
 
-from iptv_app.live_browser import FAVOURITES
+from iptv_app.live_browser import FAVOURITES, RECENT
 from iptv_app.theme import metrics
-from iptv_app.vod_browser import NOUN, VodBrowser
+from iptv_app.views.parts import (
+    CATEGORY_HEIGHT,
+    CATEGORY_WIDTH,
+    category_tile,
+    search_field,
+    section_header,
+    skeleton_tiles,
+    sync_progress_fraction,
+    sync_progress_text,
+    try_again_button,
+)
+from iptv_app.vod_browser import CONTINUE, NOUN, VodBrowser
+from iptv_core.cache import SyncProgress
 from iptv_core.models import Movie, Series
 
 SEARCH_DELAY = 0.25  # seconds of quiet typing before searching
-POSTER_WIDTH = 150
+TILE_WIDTH = 204  # at most; the grid fits as many as it can
+TILE_RATIO = 0.6  # width / height: a 2:3 poster, its title and the padding
+
+NOTHING_YET = "Nothing watched yet. Play a title and it will show here."
+NOTHING_STARTED = "Nothing to continue. Start a title and stop part way to see it here."
+OWN_ICONS = {
+    CONTINUE: ft.Icons.PLAY_CIRCLE_OUTLINE,
+    FAVOURITES: ft.Icons.STAR,
+    RECENT: ft.Icons.HISTORY,
+}
 
 
 def _poster(item: Movie | Series) -> ft.Control:
+    """Artwork cropped to 2:3, or a card with the title when there is none."""
     src = item.stream_icon if isinstance(item, Movie) else item.cover
-    icon = ft.Icons.MOVIE if isinstance(item, Movie) else ft.Icons.TV
+    icon = ft.Icons.MOVIE_OUTLINED if isinstance(item, Movie) else ft.Icons.TV
     placeholder = ft.Container(
-        ft.Icon(icon, size=48, color=ft.Colors.ON_SURFACE_VARIANT),
+        ft.Column(
+            [
+                ft.Icon(icon, size=32, color=ft.Colors.ON_SURFACE_VARIANT),
+                ft.Text(
+                    item.name,
+                    theme_style=ft.TextThemeStyle.TITLE_SMALL,
+                    text_align=ft.TextAlign.CENTER,
+                    max_lines=4,
+                    overflow=ft.TextOverflow.ELLIPSIS,
+                ),
+            ],
+            alignment=ft.MainAxisAlignment.CENTER,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
         alignment=ft.Alignment.CENTER,
-        bgcolor=ft.Colors.SURFACE_CONTAINER,
-        expand=True,
+        bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+        padding=metrics().gap_small,
     )
-    if not src:
-        return placeholder
-    return ft.Image(src=src, fit=ft.BoxFit.COVER, expand=True, error_content=placeholder)
+    return ft.Container(
+        ft.Image(src=src, fit=ft.BoxFit.COVER, error_content=placeholder) if src else placeholder,
+        aspect_ratio=2 / 3,
+        border_radius=metrics().radius_small,
+        clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+    )
 
 
 class VodView(ft.Container):
@@ -38,9 +76,11 @@ class VodView(ft.Container):
         on_open: Callable[[Movie | Series], Awaitable[None]],
         on_category_opened: Callable[[str], Awaitable[None]],
         start_category: str | None = None,
+        on_resume: Callable[[Movie | Series], Awaitable[None]] | None = None,
     ) -> None:
         self.browser = browser
         self.on_open = on_open
+        self.on_resume = on_resume or on_open
         self.on_category_opened = on_category_opened
         self.start_category = start_category
         self.noun = NOUN[browser.kind]
@@ -48,12 +88,12 @@ class VodView(ft.Container):
         self._started = False
         self._sync_task: asyncio.Task[None] | None = None
 
-        self.categories = ft.ListView(item_extent=48, expand=True)
+        self.categories = ft.ListView(item_extent=CATEGORY_HEIGHT, expand=True)
         self.grid = ft.GridView(
-            max_extent=POSTER_WIDTH + 20,
-            child_aspect_ratio=0.62,
-            spacing=metrics().gap,
-            run_spacing=metrics().gap,
+            max_extent=TILE_WIDTH,
+            child_aspect_ratio=TILE_RATIO,
+            spacing=metrics().gap_small,
+            run_spacing=metrics().gap_small,
             expand=True,
         )
         self.message = ft.Text(color=ft.Colors.ON_SURFACE_VARIANT)
@@ -61,28 +101,22 @@ class VodView(ft.Container):
             color=ft.Colors.ON_SURFACE_VARIANT, theme_style=ft.TextThemeStyle.BODY_SMALL
         )
         self.progress = ft.ProgressBar(visible=False)
-        self.search_box = ft.TextField(
-            hint_text=f"Search {self.noun}",
-            prefix_icon=ft.Icons.SEARCH,
-            dense=True,
-            expand=True,
-            on_change=self._on_search_change,
-        )
-        header = ft.Row(
+        self.retry = try_again_button(self._refresh)
+        self.clear = ft.TextButton("Clear search", visible=False, on_click=self._clear_search)
+        self.search_box = search_field(f"Search {self.noun}", self._on_search_change)
+        header = section_header(
+            self.noun.capitalize(),
+            self.search_box,
             [
-                ft.Text(self.noun.capitalize(), theme_style=ft.TextThemeStyle.HEADLINE_LARGE),
-                self.search_box,
                 ft.IconButton(
                     ft.Icons.REFRESH, tooltip=f"Update {self.noun}", on_click=self._refresh
-                ),
+                )
             ],
-            spacing=metrics().gap,
         )
         body = ft.Row(
             [
-                ft.Container(ft.Column([self.categories, self.hidden]), width=280),
-                ft.VerticalDivider(width=1),
-                ft.Column([self.message, self.grid], expand=True),
+                ft.Container(ft.Column([self.categories, self.hidden]), width=CATEGORY_WIDTH),
+                ft.Column([self.message, self.retry, self.clear, self.grid], expand=True),
             ],
             expand=True,
         )
@@ -121,10 +155,26 @@ class VodView(ft.Container):
         self.progress.visible = True
         busy = "Updating" if self.browser.categories else "Loading"
         self.message.value = f"{busy} {self.noun}… large lists can take a minute."
+        self.retry.visible = False
+        if not self.browser.categories:
+            self.grid.controls = skeleton_tiles()
         self._redraw()
-        error = await self.browser.refresh_if_stale(force=force)
+        first_load = not self.browser.categories
+        self.progress.value = None
+
+        def on_progress(p: SyncProgress) -> None:
+            if not first_load:
+                return
+            self.progress.value = sync_progress_fraction(p)
+            self.message.value = sync_progress_text(self.noun, p)
+            self._redraw()
+
+        error = await self.browser.refresh_if_stale(force=force, on_progress=on_progress)
         self.progress.visible = False
         self.message.value = error or ""
+        self.retry.visible = bool(error)
+        if error and not self.browser.categories:
+            self.grid.controls = []
         if self.browser.category_id is not None and not self.search_box.value:
             await self._open(self.browser.category_id)  # show the updated titles
         await self._show_categories()
@@ -136,12 +186,11 @@ class VodView(ft.Container):
             first = self.start_category if self.start_category in ids else cats[0].category_id
             await self._open(first)
         self.categories.controls = [
-            ft.ListTile(
-                leading=ft.Icon(ft.Icons.STAR, size=18) if c.category_id == FAVOURITES else None,
-                title=ft.Text(c.category_name, no_wrap=True),
-                dense=True,
-                selected=c.category_id == self.browser.category_id,
-                on_click=self._category_clicked(c.category_id),
+            category_tile(
+                c.category_name,
+                c.category_id == self.browser.category_id,
+                self._category_clicked(c.category_id),
+                OWN_ICONS.get(c.category_id),
             )
             for c in self.browser.sidebar()
         ]
@@ -183,36 +232,72 @@ class VodView(ft.Container):
         if self.browser.has_more:
             tiles.append(ft.TextButton("Show more", on_click=self._more))
         self.grid.controls = tiles
+        self.clear.visible = bool(self.search_box.value) and not self.browser.items
         none = f"No {self.noun} match."
+
         empty = f"No favourite {self.noun} yet. Open one and click its star to add it here."
         if self.search_box.value and not self.browser.items:
             self.message.value = none
         elif self.browser.category_id == FAVOURITES and not self.browser.items:
             self.message.value = empty
-        elif self.message.value in (none, empty):
+        elif self.browser.category_id == RECENT and not self.browser.items:
+            self.message.value = NOTHING_YET
+        elif self.browser.category_id == CONTINUE and not self.browser.items:
+            self.message.value = NOTHING_STARTED
+        elif self.message.value in (none, empty, NOTHING_YET, NOTHING_STARTED):
             self.message.value = ""
 
     async def favourites_changed(self) -> None:
-        """Redraw an open Favourites list after a star changed on a detail page."""
-        if self.browser.category_id == FAVOURITES and not self.browser.searching:
-            await self._open(FAVOURITES)
+        """Redraw an open Favourites or Continue watching list after the detail page changed it."""
+        shown = self.browser.category_id
+        if shown in (FAVOURITES, CONTINUE) and not self.browser.searching:
+            await self._open(shown)  # also Continue watching, after something was played
             self._redraw()
 
     def _tile(self, item: Movie | Series) -> ft.Control:
-        async def open_item(_: ft.Event[ft.Container]) -> None:
-            await self.on_open(item)
+        continuing = self.browser.category_id == CONTINUE and not self.browser.searching
 
-        return ft.Container(
-            ft.Column(
-                [
-                    _poster(item),
-                    ft.Text(item.name, max_lines=2, theme_style=ft.TextThemeStyle.BODY_SMALL),
-                ],
-                spacing=metrics().gap_tiny,
+        async def open_item(_: ft.Event[ft.Container]) -> None:
+            await (self.on_resume if continuing else self.on_open)(item)
+
+        lines: list[ft.Control] = [_poster(item)]
+        if continuing:
+            fraction = self.browser.fractions.get(
+                item.series_id if isinstance(item, Series) else item.stream_id
+            )
+            if fraction is not None:
+                lines.append(
+                    ft.ProgressBar(
+                        value=fraction,
+                        color=ft.Colors.PRIMARY,
+                        bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+                    )
+                )
+        lines += [
+            ft.Text(
+                item.name,
+                theme_style=ft.TextThemeStyle.TITLE_SMALL,
+                no_wrap=True,
+                overflow=ft.TextOverflow.ELLIPSIS,
             ),
+        ]
+        note = self.browser.notes.get(item.series_id if isinstance(item, Series) else 0)
+        if note and self.browser.category_id in (RECENT, CONTINUE):
+            lines.append(
+                ft.Text(
+                    note,
+                    theme_style=ft.TextThemeStyle.BODY_SMALL,
+                    color=ft.Colors.ON_SURFACE_VARIANT,
+                    no_wrap=True,
+                    overflow=ft.TextOverflow.ELLIPSIS,
+                )
+            )
+        return ft.Container(
+            ft.Column(lines, spacing=metrics().gap_small),
             on_click=open_item,
-            ink=True,
-            border_radius=metrics().radius_small,
+            ink=True,  # the highlight for hover and keyboard focus shows around the poster
+            padding=metrics().gap_small,
+            border_radius=metrics().radius,
             tooltip=item.name,
         )
 
@@ -225,6 +310,14 @@ class VodView(ft.Container):
         if self._sync_task and not self._sync_task.done():
             return  # already updating
         self._sync_task = asyncio.create_task(self._sync(force=True))
+
+    async def _clear_search(self, _: ft.Event[ft.TextButton]) -> None:
+        if self._search_task:
+            self._search_task.cancel()
+        self.search_box.value = ""
+        await self.browser.search("")
+        self._show_items()
+        self._redraw()
 
     async def _on_search_change(self, _: ft.Event[ft.TextField]) -> None:
         if self._search_task:

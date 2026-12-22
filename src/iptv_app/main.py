@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from collections.abc import Awaitable, Callable
-from typing import Literal
+from typing import Any, Literal
 
 import flet as ft
 
@@ -14,12 +15,14 @@ from iptv_app.detail import MovieDetail, SeriesDetail
 from iptv_app.global_search import GlobalSearch
 from iptv_app.guide_service import Guide, show_now_next
 from iptv_app.live_browser import LiveBrowser
-from iptv_app.playback import OneStream
-from iptv_app.theme import apply_theme, find_theme
+from iptv_app.playback import NextUp, OneStream
+from iptv_app.theme import THEMES, apply_theme, find_theme
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
 from iptv_app.views.live import LiveView
+from iptv_app.views.parts import side_rail
 from iptv_app.views.player import PlayerView
 from iptv_app.views.search import SearchView
+from iptv_app.views.settings import SettingsView
 from iptv_app.views.sign_in import sign_in_view
 from iptv_app.views.vod import VodView
 from iptv_app.vod_browser import VodBrowser, VodKind
@@ -28,6 +31,8 @@ from iptv_core.cache import Catalogue, default_path
 from iptv_core.filters import CatalogueFilter
 from iptv_core.guide import GuideStore
 from iptv_core.models import LiveChannel, Movie, Series
+from iptv_core.progress import ProgressStore
+from iptv_core.progress import default_path as progress_path
 from iptv_core.recents import Recents
 from iptv_core.secrets import (
     SecretStoreError,
@@ -38,8 +43,17 @@ from iptv_core.secrets import (
     save_guide_url,
 )
 from iptv_core.settings import Settings, load_settings, save_settings
+from iptv_core.updates import check as check_updates
+from iptv_core.version import __version__
 
 log = logging.getLogger(__name__)
+
+
+def episode_note(item: Movie | Series, title: str) -> str | None:
+    """The episode part of a player title (``"Series: 3. Name"``), for Recently watched."""
+    if isinstance(item, Series) and ": " in title:
+        return title.split(": ", 1)[1]
+    return None
 
 
 class App:
@@ -51,8 +65,10 @@ class App:
         self.favourites: favourites.Favourites | None = None
         self.recents: Recents | None = None
         self.guide: Guide | None = None
+        self.progress: ProgressStore | None = None
         self._guide_task: asyncio.Task[None] | None = None
         self._player_guide_task: asyncio.Task[None] | None = None
+        self._update_task: asyncio.Task[None] | None = None
         self.live_view: LiveView | None = None
         self.sections: list[ft.Control] = []
         self.section = ft.Container(expand=True)
@@ -81,6 +97,15 @@ class App:
             favourites.Favourites, favourites.default_path(creds)
         )
         self.recents = await asyncio.to_thread(Recents, favourites.default_path(creds))
+        self.progress = await asyncio.to_thread(ProgressStore, progress_path(creds))
+        view = self._build_home()
+        self._guide_task = asyncio.create_task(self._start_guide())
+        self._update_task = asyncio.create_task(self._check_for_update())
+        await view.start()
+
+    def _build_home(self, selected: int = 0) -> LiveView:
+        """The rail and every section, in the theme in use. Rebuilt when the theme changes."""
+        assert self.catalogue is not None and self.client is not None
         view = LiveView(
             LiveBrowser(
                 self.catalogue, self.client, favourites=self.favourites, recents=self.recents
@@ -97,23 +122,81 @@ class App:
             on_play=self.play_channel,
             on_open=self.open_title,
         )
-        self.sections = [view, self._vod_view("movie"), self._vod_view("series"), search]
-        self.section.content = view
-        rail = ft.NavigationRail(
-            selected_index=0,
-            label_type=ft.NavigationRailLabelType.ALL,
-            destinations=[
-                ft.NavigationRailDestination(icon=ft.Icons.LIVE_TV, label="Live TV"),
-                ft.NavigationRailDestination(icon=ft.Icons.MOVIE, label="Movies"),
-                ft.NavigationRailDestination(icon=ft.Icons.TV, label="Series"),
-                ft.NavigationRailDestination(icon=ft.Icons.SEARCH, label="Search"),
-            ],
-            on_change=self._section_changed,
+        settings = SettingsView(
+            self.settings.theme,
+            self.settings.check_updates,
+            self.settings.autoplay_next,
+            self.change_theme,
+            self.set_check_updates,
+            self.set_autoplay,
+            self.sign_out,
         )
-        self.home = ft.Row([rail, ft.VerticalDivider(width=1), self.section], expand=True)
+        self.sections = [view, self._vod_view("movie"), self._vod_view("series"), search, settings]
+        self.section = ft.Container(self.sections[selected], expand=True)
+        rail = side_rail(self._section_changed)
+        rail.selected_index = selected
+        self.home = ft.Row([rail, self.section], spacing=0, expand=True)
         self.show(self.home)
-        self._guide_task = asyncio.create_task(self._start_guide())
-        await view.start()
+        return view
+
+    async def change_theme(self, key: str) -> None:
+        """Apply a theme at once. The player is not on screen here, so no stream is touched."""
+        if key not in THEMES or key == self.settings.theme or self.client is None:
+            return
+        if self.streams.current is not None:
+            return  # rebuilding would drop a player that still holds the line
+        self.settings.theme = key
+        try:
+            await asyncio.to_thread(save_settings, self.settings)
+        except OSError:
+            log.warning("Could not save the theme")
+        apply_theme(self.page, THEMES[key])
+        for section in self.sections:  # the old screens go; their cache handles stay open
+            if isinstance(section, VodView | SearchView):
+                section.close()
+        if self.live_view is not None:
+            self.live_view.close()
+        view = self._build_home(selected=len(self.sections) - 1)
+        self.live_view = view  # its list loads when its section is opened: it is off the page now
+        await self._guide_to_screen()
+
+    async def set_autoplay(self, enabled: bool) -> None:
+        self.settings.autoplay_next = enabled
+        try:
+            await asyncio.to_thread(save_settings, self.settings)
+        except OSError:
+            log.warning("Could not save the autoplay setting")
+
+    async def set_check_updates(self, enabled: bool) -> None:
+        self.settings.check_updates = enabled
+        try:
+            await asyncio.to_thread(save_settings, self.settings)
+        except OSError:
+            log.warning("Could not save the update setting")
+
+    async def _check_for_update(self) -> None:
+        """Once a day, tell people about a newer release, once per version (ADR 0014)."""
+        try:
+            release = await check_updates(self.settings, time.time(), __version__)
+            await asyncio.to_thread(save_settings, self.settings)
+            if release is not None:
+                self._announce(release.version, release.url)
+        except Exception as exc:  # never in the way of anything else
+            log.info("Update check skipped: %s", type(exc).__name__)
+
+    def _announce(self, version: str, url: str) -> None:
+        async def open_page(_: ft.Event[ft.SnackBar]) -> None:
+            await ft.UrlLauncher().launch_url(url)
+
+        self.page.show_dialog(
+            ft.SnackBar(
+                ft.Text(f"Version {version} is out."),
+                action="See what's new",
+                on_action=open_page,
+                show_close_icon=True,
+                duration=ft.Duration(seconds=15),
+            )
+        )
 
     async def _start_guide(self) -> None:
         """Runs as a background task (rule 6): the guide never holds up the app."""
@@ -159,12 +242,15 @@ class App:
             kind,
             CatalogueFilter.from_settings(self.settings),
             favourites=self.favourites,
+            recents=self.recents,
+            progress=self.progress,
         )
         return VodView(
             browser,
             on_open=self.open_title,
             on_category_opened=self.category_remembered(kind),
             start_category=self.settings.last_category.get(kind),
+            on_resume=self.resume_title,
         )
 
     async def _section_changed(self, e: ft.Event[ft.NavigationRail]) -> None:
@@ -172,14 +258,16 @@ class App:
         view = self.sections[index]
         self.section.content = view
         self.section.update()
-        if isinstance(view, VodView):
+        if isinstance(view, LiveView | VodView):
             await view.start()
 
     async def play_channel(self, channel: LiveChannel) -> None:
         self.detail_view = None  # Back returns to the channel list
         if self.client is not None:
             await self.play(
-                channel.name, self.client.live_url(channel.stream_id, self.settings.live_format)
+                channel.name,
+                self.client.live_url(channel.stream_id, self.settings.live_format),
+                live=True,
             )
             self._stop_player_guide()
             player = self.streams.current
@@ -199,17 +287,41 @@ class App:
             self._player_guide_task.cancel()
             self._player_guide_task = None
 
-    async def open_title(self, item: Movie | Series) -> None:
+    async def resume_title(self, item: Movie | Series) -> None:
+        """Open a title from Continue watching and carry on where it stopped."""
+        await self.open_title(item, resume=True)
+
+    async def open_title(self, item: Movie | Series, resume: bool = False) -> None:
         if self.client is None:
             return
         view: MovieDetailView | SeriesDetailView
-        if isinstance(item, Movie):
-            view = MovieDetailView(MovieDetail(self.client, item), self.play, self.back_to_home)
-        else:
-            view = SeriesDetailView(SeriesDetail(self.client, item), self.play, self.back_to_home)
         section = self.section.content
-        if isinstance(section, VodView) and section.browser.favourites is not None:
-            browser = section.browser
+        browser = section.browser if isinstance(section, VodView) else None
+        kind: VodKind = "movie" if isinstance(item, Movie) else "series"
+        owner = next(
+            (s.browser for s in self.sections if isinstance(s, VodView) and s.browser.kind == kind),
+            None,
+        )
+
+        async def play(
+            title: str, url: str, next_up: NextUp | None = None, **progress: Any
+        ) -> None:
+            if owner is not None:  # also when opened from Search
+                await owner.record_watched(item, episode_note(item, title))
+            key = progress.get("key")
+            if self.progress is not None and isinstance(item, Series) and key:
+                await self.progress.link_series(key, item.series_id)  # for Continue watching
+            await self.play(title, url, next_up=next_up, **progress)
+
+        if isinstance(item, Movie):
+            view = MovieDetailView(
+                MovieDetail(self.client, item), play, self.back_to_home, self.progress
+            )
+        else:
+            view = SeriesDetailView(
+                SeriesDetail(self.client, item), play, self.back_to_home, self.progress
+            )
+        if browser is not None and browser.favourites is not None:
 
             async def star() -> bool:
                 return await browser.toggle_favourite(item)
@@ -218,18 +330,38 @@ class App:
         self.detail_view = view
         self.show(view)
         await view.start()
+        if resume:
+            await view.resume()
 
-    async def play(self, title: str, url: str) -> None:
+    async def play(
+        self,
+        title: str,
+        url: str,
+        live: bool = False,
+        key: str | None = None,
+        start: float = 0.0,
+        next_up: NextUp | None = None,
+    ) -> None:
         self._stop_player_guide()  # a line still on its way belongs to the old stream
 
-        async def start() -> PlayerView:
+        async def open_player() -> PlayerView:
             # Runs only after the previous stream has been released.
-            player = PlayerView(title, url, on_back=self.back_from_player)
+            player = PlayerView(
+                title,
+                url,
+                on_back=self.back_from_player,
+                live=live,
+                progress=self.progress if key else None,
+                key=key,
+                start_at=start,
+                next_up=next_up,
+                autoplay_next=self.settings.autoplay_next,
+            )
             self.show(player)
             return player
 
         try:
-            await self.streams.open(start)
+            await self.streams.open(open_player)
         except Exception:
             log.warning("Could not start the player")
             await self.back_from_player()
@@ -238,8 +370,11 @@ class App:
     async def back_from_player(self) -> None:
         """Back to the movie or series page the stream came from, else the home view."""
         self._stop_player_guide()
-        await self.streams.close()
+        await self.streams.close()  # the player saves where it stopped as it is released
         if self.detail_view is not None:
+            refresh = getattr(self.detail_view, "refresh_progress", None)
+            if refresh is not None:
+                await refresh()
             self.show(self.detail_view)
         elif self.home is not None:
             self.show(self.home)
@@ -274,6 +409,9 @@ class App:
 
     async def close_account(self) -> None:
         self._stop_player_guide()
+        if self._update_task is not None:
+            self._update_task.cancel()
+            self._update_task = None
         await self.streams.close()
         for section in self.sections:
             if isinstance(section, VodView | SearchView):
@@ -288,6 +426,9 @@ class App:
             self.favourites.close()
         if self.recents:
             self.recents.close()
+        if self.progress:
+            self.progress.close()
+            self.progress = None
         if self._guide_task:
             self._guide_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -319,6 +460,7 @@ class App:
 
 async def main(page: ft.Page) -> None:
     page.title = "Open IPTV Player"
+    page.padding = 0  # the side rail reaches the window's edges
     app = App(page)
     apply_theme(page, find_theme(app.settings.theme))
 
@@ -329,6 +471,14 @@ async def main(page: ft.Page) -> None:
     root = page.views[0]
     root.can_pop = False  # ask us first, so Back doesn't leave the app mid-stream
     root.on_confirm_pop = app.back_pressed
+
+    async def on_key(e: ft.KeyboardEvent) -> None:
+        # The player has no text fields, so keys only matter while it is showing.
+        player = app.streams.current
+        if isinstance(player, PlayerView):
+            await player.handle_key(e.key, e.ctrl, e.alt, e.meta)
+
+    page.on_keyboard_event = on_key
     page.on_close = on_close
     page.on_disconnect = on_close
     await app.start()

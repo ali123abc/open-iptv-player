@@ -31,6 +31,9 @@ _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS progress (key TEXT PRIMARY KEY, position REAL NOT NULL,"
     " duration REAL NOT NULL, updated_at REAL NOT NULL);"
     "CREATE INDEX IF NOT EXISTS progress_by_time ON progress (updated_at);"
+    # An episode id says nothing about its series, so the player records the link.
+    "CREATE TABLE IF NOT EXISTS progress_series (key TEXT PRIMARY KEY,"
+    " series_id INTEGER NOT NULL);"
 )
 
 
@@ -121,6 +124,9 @@ class ProgressStore:
                     " (SELECT key FROM progress ORDER BY updated_at DESC LIMIT ?)",
                     (self._max,),
                 )
+                self._db.execute(
+                    "DELETE FROM progress_series WHERE key NOT IN (SELECT key FROM progress)"
+                )
 
         await asyncio.to_thread(run)
 
@@ -135,10 +141,34 @@ class ProgressStore:
             "SELECT * FROM progress ORDER BY updated_at DESC, rowid DESC LIMIT ?", (limit,)
         )
 
+    async def link_series(self, key: str, series_id: int) -> None:
+        """Remember which series an episode belongs to, for Continue watching."""
+
+        def run() -> None:
+            with self._lock, self._db:
+                self._db.execute(
+                    "INSERT OR REPLACE INTO progress_series (key, series_id) VALUES (?, ?)",
+                    (key, series_id),
+                )
+
+        await asyncio.to_thread(run)
+
+    async def series_of(self, keys: list[str]) -> dict[str, int]:
+        """The series of each episode key that has a recorded link."""
+
+        def run() -> list[tuple[str, int]]:
+            with self._lock:
+                rows = self._db.execute("SELECT key, series_id FROM progress_series").fetchall()
+            return [(k, s) for k, s in rows if k in wanted]
+
+        wanted = set(keys)
+        return dict(await asyncio.to_thread(run))
+
     async def clear(self, key: str) -> None:
         def run() -> None:
             with self._lock, self._db:
                 self._db.execute("DELETE FROM progress WHERE key = ?", (key,))
+                self._db.execute("DELETE FROM progress_series WHERE key = ?", (key,))
 
         await asyncio.to_thread(run)
 

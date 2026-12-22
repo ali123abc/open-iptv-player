@@ -1,6 +1,6 @@
 [project]
 name = "open-iptv-player"
-version = "0.2.0"
+version = "1.0.0"
 description = "Free, open-source IPTV player for Xtream Codes accounts."
 readme = "README.md"
 license = "MIT"
@@ -27,6 +27,8 @@ dev = [
     "mypy>=1.13",
     "pre-commit>=4",
     "types-defusedxml>=0.7.0.20260504",
+    "playwright>=1.66.1",
+    "flet-web>=1.1.4,<2",
 ]
 
 [build-system]
@@ -60,6 +62,9 @@ plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests/e2e"]
+addopts = "-m \"not e2e\""
+markers = ["e2e: browser journeys against the fake server (run with make e2e)"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
@@ -68,6 +73,10 @@ org = "io.github.openiptvplayer"
 product = "Open IPTV Player"
 company = "open-iptv-player contributors"
 copyright = "MIT licence"
+
+[tool.flet.splash]  # used where flet build supports a splash (mobile, web); same plum as the theme
+color = "#1C1220"
+dark_color = "#1C1220"
 
 [tool.flet.app]
 path = "src"

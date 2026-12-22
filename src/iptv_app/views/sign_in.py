@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 import flet as ft
 
 from iptv_app.account import check_account, is_plain_http, normalise_server_url
+from iptv_app.theme import metrics
 from iptv_core import Credentials
 
 HTTP_WARNING = (
@@ -14,26 +17,41 @@ HTTP_WARNING = (
     "Most IPTV providers only offer http; use https if yours supports it."
 )
 
+FORM_WIDTH = 440
+NOTICE_SECONDS = 2.5  # how long a sign-in warning stays up before the app opens
+
 
 def sign_in_view(on_signed_in: Callable[[Credentials], Awaitable[None]]) -> ft.Control:
-    server = ft.TextField(label="Server URL", hint_text="http://host:8080", width=400)
-    username = ft.TextField(label="Username", width=400, autocorrect=False)
-    password = ft.TextField(label="Password", password=True, can_reveal_password=True, width=400)
+    def field(label: str, **options: Any) -> ft.TextField:
+        return ft.TextField(
+            label=label,
+            filled=True,
+            fill_color=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            border_radius=metrics().radius,
+            border_color=ft.Colors.TRANSPARENT,
+            focused_border_color=ft.Colors.PRIMARY,
+            **options,
+        )
+
+    server = field("Server URL", hint_text="http://host:8080", autofocus=True)
+    username = field("Username", autocorrect=False)
+    password = field("Password", password=True, can_reveal_password=True)
     warning = ft.Text(
         HTTP_WARNING,
         color=ft.Colors.TERTIARY,
-        width=400,
         theme_style=ft.TextThemeStyle.BODY_SMALL,
         visible=False,
     )
-    status = ft.Text(width=400)
-    button = ft.Button("Sign in")
+    status = ft.Text(visible=False)
+    button = ft.FilledButton("Sign in", height=48)
 
     def on_server_change(_: ft.Event[ft.TextField]) -> None:
         warning.visible = is_plain_http(normalise_server_url(server.value or ""))
         warning.update()
 
-    async def sign_in(_: ft.Event[ft.Button]) -> None:
+    async def sign_in(_: ft.Event[Any]) -> None:
+        if button.disabled:
+            return  # already checking: don't sign in twice
         creds = Credentials(
             normalise_server_url(server.value or ""),
             (username.value or "").strip(),
@@ -41,7 +59,8 @@ def sign_in_view(on_signed_in: Callable[[Credentials], Awaitable[None]]) -> ft.C
         )
         button.disabled = True
         status.value = "Checking your account…"
-        status.color = None
+        status.color = ft.Colors.ON_SURFACE_VARIANT
+        status.visible = True
         status.update()
         button.update()
         result = await check_account(creds)
@@ -52,6 +71,11 @@ def sign_in_view(on_signed_in: Callable[[Credentials], Awaitable[None]]) -> ft.C
             status.color = ft.Colors.ERROR
             status.update()
             return
+        if result.notice:
+            status.value = result.notice
+            status.color = ft.Colors.ON_SURFACE_VARIANT
+            status.update()
+            await asyncio.sleep(NOTICE_SECONDS)
         await on_signed_in(creds)
 
     server.on_change = on_server_change
@@ -59,10 +83,10 @@ def sign_in_view(on_signed_in: Callable[[Credentials], Awaitable[None]]) -> ft.C
     password.on_submit = sign_in  # type: ignore[assignment]
     button.on_click = sign_in
 
-    column = ft.Column(
+    form = ft.Column(
         [
             ft.Text("Open IPTV Player", theme_style=ft.TextThemeStyle.HEADLINE_LARGE),
-            ft.Text("Sign in with your Xtream Codes account."),
+            ft.Text("Sign in with your Xtream Codes account.", color=ft.Colors.ON_SURFACE_VARIANT),
             server,
             warning,
             username,
@@ -70,8 +94,22 @@ def sign_in_view(on_signed_in: Callable[[Credentials], Awaitable[None]]) -> ft.C
             button,
             status,
         ],
-        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-        alignment=ft.MainAxisAlignment.CENTER,
+        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+        spacing=metrics().gap,
         tight=True,
     )
-    return ft.Container(column, alignment=ft.Alignment.CENTER, expand=True)
+    card = ft.Container(
+        form,
+        width=FORM_WIDTH,
+        padding=metrics().margin + metrics().gap_small,
+        bgcolor=ft.Colors.SURFACE_CONTAINER,
+        border_radius=metrics().radius * 2,
+    )
+    page = ft.Column(
+        [card],
+        alignment=ft.MainAxisAlignment.CENTER,
+        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+        scroll=ft.ScrollMode.AUTO,  # for windows too short for the form
+        expand=True,
+    )
+    return ft.Container(page, alignment=ft.Alignment.CENTER, padding=metrics().margin, expand=True)

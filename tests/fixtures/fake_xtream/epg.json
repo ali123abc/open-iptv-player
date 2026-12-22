@@ -1,0 +1,3 @@
+{"demo-news": [{"title": "Demo Bulletin", "description": "Made-up headlines.", "start_minutes": -10, "length_minutes": 30},
+               {"title": "Demo Weather", "description": "Made-up weather.", "start_minutes": 20, "length_minutes": 30}],
+ "demo-sport": [{"title": "Demo Match", "description": "A made-up match.", "start_minutes": -20, "length_minutes": 90}]}

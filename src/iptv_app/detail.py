@@ -27,6 +27,29 @@ def format_duration(secs: int | None) -> str | None:
     return f"{hours} h {minutes} min" if hours else f"{minutes} min"
 
 
+def format_clock(secs: float) -> str:
+    """``754`` → ``"12:34"``; an hour or more → ``"1:02:03"``. For resume labels."""
+    total = max(int(secs), 0)
+    hours, rest = divmod(total, 3600)
+    minutes, seconds = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
+
+
+def next_episode(info: SeriesInfo, current: Episode) -> Episode | None:
+    """The episode after ``current``: next in its season, else the next season's first.
+
+    Seasons run in order with Specials (season 0) last, and a gap in the numbers is
+    skipped. Nothing follows the last episode.
+    """
+    seasons = sorted(info.season_numbers, key=lambda n: (n == 0, n))
+    order = [e for n in seasons for e in info.episodes_in(n)]
+    ids = [e.id for e in order]
+    if current.id not in ids:
+        return None
+    index = ids.index(current.id) + 1
+    return order[index] if index < len(order) else None
+
+
 def _facts(*parts: str | None) -> list[str]:
     return [p for p in parts if p]
 
@@ -59,6 +82,11 @@ class MovieDetail:
             self.error = None
         except XtreamError as exc:
             self.error = _error_message("Movie", exc)
+
+    @property
+    def backdrop(self) -> str | None:
+        """Wide artwork for behind the page, when the server has any."""
+        return self.info.backdrop if self.info else None
 
     @property
     def poster(self) -> str | None:
@@ -118,6 +146,11 @@ class SeriesDetail:
     @property
     def plot(self) -> str | None:
         return (self.info and self.info.plot) or self.series.plot
+
+    @property
+    def backdrop(self) -> str | None:
+        """Wide artwork for behind the page, when the server has any."""
+        return self.info.backdrop if self.info else None
 
     @property
     def poster(self) -> str | None:

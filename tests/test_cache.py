@@ -10,7 +10,7 @@ import respx
 
 from conftest import load
 from iptv_core import Credentials, XtreamClient, XtreamError
-from iptv_core.cache import CATALOGUE_TTL, Catalogue, default_path
+from iptv_core.cache import CATALOGUE_TTL, Catalogue, SyncProgress, default_path
 from iptv_core.models import Category, LiveChannel, Movie, Series
 
 
@@ -156,3 +156,26 @@ def test_default_path_per_account(monkeypatch, tmp_path: Path, creds: Credential
     assert default_path(creds) != default_path(other)
     assert "demo_user" not in default_path(creds).name
     assert default_path().name == "catalogue.sqlite3"
+
+
+async def test_sync_reports_progress_per_category(
+    tmp_path: Path, client: XtreamClient, api: respx.MockRouter
+) -> None:
+    seen: list[SyncProgress] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        if request.url.params["action"] == "get_vod_categories":
+            cats = [{"category_id": "1", "category_name": "A"}]
+            return httpx.Response(200, json=[*cats, {"category_id": "2", "category_name": "B"}])
+        cid = request.url.params["category_id"]
+        movies = [{"stream_id": int(cid) * 10 + n, "name": f"M{n}"} for n in range(3)]
+        return httpx.Response(200, json=movies)
+
+    api.get("/player_api.php").mock(side_effect=reply)
+    catalogue = Catalogue(tmp_path / "c.sqlite3")
+    try:
+        await catalogue.sync(client, kinds=["movie"], on_progress=seen.append)
+    finally:
+        catalogue.close()
+    assert seen[0] == SyncProgress("movie", 0, 2, 0)
+    assert seen[-1] == SyncProgress("movie", 2, 2, 6)

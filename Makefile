@@ -1,4 +1,4 @@
-.PHONY: install check lint format typecheck test run build-macos build-windows
+.PHONY: e2e install check lint format typecheck test run build-macos build-windows
 
 install:            ## install all dependencies into .venv
 	uv sync
@@ -27,3 +27,7 @@ build-macos:
 
 build-windows:
 	uv run flet build windows
+
+e2e:                ## browser journeys against the fake Xtream server (needs Chromium)
+	uv run playwright install chromium
+	uv run pytest tests/e2e/journeys -m e2e -q

@@ -10,6 +10,7 @@ import flet as ft
 
 from iptv_app.global_search import GlobalSearch, Results
 from iptv_app.theme import metrics
+from iptv_app.views.parts import search_field, section_header
 from iptv_core.models import LiveChannel, Movie, Series
 
 SEARCH_DELAY = 0.25  # seconds of quiet typing before searching
@@ -27,20 +28,13 @@ class SearchView(ft.Container):
         self.on_play = on_play
         self.on_open = on_open
         self._task: asyncio.Task[None] | None = None
-        self.box = ft.TextField(
-            hint_text="Search everything",
-            prefix_icon=ft.Icons.SEARCH,
-            dense=True,
-            autofocus=True,
-            on_change=self._changed,
-        )
+        self.box = search_field("Search everything", self._changed, autofocus=True)
         self.message = ft.Text(HINT, color=ft.Colors.ON_SURFACE_VARIANT)
         self.results = ft.ListView(expand=True)
         super().__init__(
             content=ft.Column(
                 [
-                    ft.Text("Search", theme_style=ft.TextThemeStyle.HEADLINE_LARGE),
-                    self.box,
+                    section_header("Search", self.box),
                     self.message,
                     self.results,
                 ],

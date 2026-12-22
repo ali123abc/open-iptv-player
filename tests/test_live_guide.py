@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import flet as ft
 import pytest
@@ -12,7 +14,8 @@ import respx
 
 from iptv_app.guide_service import Guide
 from iptv_app.live_browser import LiveBrowser
-from iptv_app.views.live import LiveView
+from iptv_app.views import live
+from iptv_app.views.live import LiveView, _logo
 from iptv_core import XtreamClient
 from iptv_core.cache import Catalogue
 from iptv_core.guide import GuideStore
@@ -57,7 +60,42 @@ def _view(cat: Catalogue, client: XtreamClient, **kw: object) -> LiveView:
     return view
 
 
-async def test_rows_show_what_is_on_now(cat: Catalogue, client: XtreamClient, guide: Guide) -> None:
+@pytest.fixture(autouse=True)
+def at_1830(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(live, "clock", lambda: T1830)
+
+
+async def test_a_nonsense_guide_time_never_stops_playback(
+    cat: Catalogue,
+    client: XtreamClient,
+    guide: Guide,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(_: float) -> time.struct_time:
+        raise OSError(22, "Invalid argument")  # Windows, for years past 3000
+
+    played: list[LiveChannel] = []
+
+    async def play(channel: LiveChannel) -> None:
+        played.append(channel)
+
+    await cat.store("live", [Category(category_id="1", category_name="News")], {"1": [NEWS]})
+    view = _view(cat, client)
+    view.on_play = play
+    await view.browser.load_categories()
+    await view._show_categories()
+    monkeypatch.setattr("iptv_app.guide_service.time.localtime", refuse)
+    await view.guide_updated(guide)
+    row = cast(ft.ListTile, view.channels.controls[0])
+    await row.on_click(None)  # type: ignore[arg-type, func-returns-value, misc]
+    assert played == [NEWS]
+    monkeypatch.undo()
+    guide.store.close()
+
+
+async def test_rows_show_what_is_on_now(
+    cat: Catalogue, client: XtreamClient, guide: Guide, monkeypatch: pytest.MonkeyPatch
+) -> None:
     await cat.store("live", [Category(category_id="1", category_name="News")], {"1": [NEWS, OTHER]})
     view = _view(cat, client)
     await view.browser.load_categories()
@@ -65,9 +103,22 @@ async def test_rows_show_what_is_on_now(cat: Catalogue, client: XtreamClient, gu
     assert all(isinstance(r, ft.ListTile) and r.subtitle is None for r in view.channels.controls)
     await view.guide_updated(guide)
     news, other = view.channels.controls
-    assert isinstance(news, ft.ListTile) and isinstance(news.subtitle, ft.Column)
-    title = news.subtitle.controls[0]
-    assert isinstance(title, ft.Text) and title.value == "Evening Demo Bulletin"
+    assert isinstance(news, ft.ListTile) and isinstance(news.subtitle, ft.Text)
+    assert news.subtitle.value == "Evening Demo Bulletin"
+    assert isinstance(news.trailing, ft.Row)
+    until, bar = cast(ft.Column, news.trailing.controls[0]).controls
+    stop = datetime(2026, 12, 21, 19, 0, tzinfo=UTC).astimezone()
+    assert isinstance(until, ft.Text) and until.value == f"Until {stop:%H:%M}"
+    assert isinstance(bar, ft.ProgressBar) and bar.value == pytest.approx(0.5)
+    monkeypatch.setattr(live, "clock", lambda: T1830 + 900)
+    view._show_channels()
+    news = cast(ft.ListTile, view.channels.controls[0])
+    bar = cast(ft.Column, cast(ft.Row, news.trailing).controls[0]).controls[1]
+    assert isinstance(bar, ft.ProgressBar) and bar.value == pytest.approx(0.75)
+    monkeypatch.setattr(live, "clock", lambda: T1830 + 1800)
+    view._show_channels()  # the programme has ended
+    assert cast(ft.ListTile, view.channels.controls[0]).subtitle is None
+    monkeypatch.setattr(live, "clock", lambda: T1830)
     assert isinstance(other, ft.ListTile) and other.subtitle is None
     await view.guide_updated(None)  # guide turned off: rows go back to plain
     assert all(isinstance(r, ft.ListTile) and r.subtitle is None for r in view.channels.controls)
@@ -109,7 +160,7 @@ async def test_new_rows_get_the_guide_in_the_background(
     assert view._guide_task is not None
     await view._guide_task
     news = view.channels.controls[0]
-    assert isinstance(news, ft.ListTile) and isinstance(news.subtitle, ft.Column)
+    assert isinstance(news, ft.ListTile) and isinstance(news.subtitle, ft.Text)
     task = view._guide_task
     view._show_channels()  # every name already looked up: no new task
     assert view._guide_task is task
@@ -127,3 +178,11 @@ async def test_cancel_leaves_the_source_alone(cat: Catalogue, client: XtreamClie
     assert isinstance(cancel, ft.TextButton) and cancel.on_click is not None
     await cancel.on_click(None)  # type: ignore[arg-type, func-returns-value, misc]
     assert saved == [] and dialog.open is False
+
+
+def test_channels_without_a_logo_line_up_with_the_rest() -> None:
+    plain = _logo(OTHER)
+    with_logo = _logo(OTHER.model_copy(update={"stream_icon": "http://img.example.invalid/l.png"}))
+    assert isinstance(plain, ft.Container) and isinstance(with_logo, ft.Container)
+    assert (plain.width, plain.height) == (with_logo.width, with_logo.height)
+    assert isinstance(with_logo.content, ft.Image) and with_logo.content.error_content is not None

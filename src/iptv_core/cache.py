@@ -170,13 +170,20 @@ class Catalogue:
 
     # ---- Writing --------------------------------------------------------------------
 
-    async def sync(self, client: XtreamClient, kinds: Iterable[Kind] = KINDS) -> None:
+    async def sync(
+        self,
+        client: XtreamClient,
+        kinds: Iterable[Kind] = KINDS,
+        on_progress: Callable[[SyncProgress], None] | None = None,
+    ) -> None:
         """Fetch categories, then each category's items, and replace the stored kind.
 
         Each kind is written in one transaction after all its requests succeed.
+        ``on_progress`` is called after each category arrives (the total is known once the
+        category list is in), so a screen can show how far a first load has got.
         """
         for kind in kinds:
-            categories, items = await _fetch(client, kind)
+            categories, items = await _fetch(client, kind, on_progress)
             await self.store(kind, categories, items)
 
     async def store(
@@ -256,8 +263,20 @@ class Catalogue:
                 raise
 
 
+@dataclass(frozen=True)
+class SyncProgress:
+    """How far one kind's sync has got: categories fetched out of all, and items so far."""
+
+    kind: Kind
+    done: int
+    total: int
+    items: int
+
+
 async def _fetch(
-    client: XtreamClient, kind: Kind
+    client: XtreamClient,
+    kind: Kind,
+    on_progress: Callable[[SyncProgress], None] | None = None,
 ) -> tuple[list[Category], dict[str, Sequence[Item]]]:
     list_categories: Callable[[], Awaitable[list[Category]]]
     list_items: Callable[[str], Awaitable[Sequence[Item]]]
@@ -270,10 +289,20 @@ async def _fetch(
 
     categories = await list_categories()
     gate = asyncio.Semaphore(SYNC_CONCURRENCY)
+    done = 0
+    count = 0
+    if on_progress:
+        on_progress(SyncProgress(kind, 0, len(categories), 0))
 
     async def one(category_id: str) -> Sequence[Item]:
+        nonlocal done, count
         async with gate:
-            return await list_items(category_id)
+            result = await list_items(category_id)
+        done += 1
+        count += len(result)
+        if on_progress:
+            on_progress(SyncProgress(kind, done, len(categories), count))
+        return result
 
     results = await asyncio.gather(*(one(c.category_id) for c in categories))
     return categories, {c.category_id: r for c, r in zip(categories, results, strict=True)}

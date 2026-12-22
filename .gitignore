@@ -21,3 +21,6 @@ build/
 Thumbs.db
 .idea/
 .vscode/
+
+# E2E failure artifacts
+e2e-artifacts/

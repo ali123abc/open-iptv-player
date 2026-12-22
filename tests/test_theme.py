@@ -85,6 +85,8 @@ def test_apply_theme_colours_the_page(theme: Theme) -> None:
     assert scheme == color_scheme(theme.palette)
     assert page.dark_theme.text_theme == text_theme(theme)
     assert page.dark_theme.font_family == theme.fonts.body
+    tiles = page.dark_theme.list_tile_theme
+    assert tiles is not None and tiles.selected_tile_color == theme.palette.selected
     for role in ("surface", "surface_container", "primary", "tertiary", "error"):
         text = "on_surface" if role == "surface_container" else f"on_{role}"
         assert contrast(getattr(scheme, text), getattr(scheme, role)) >= 4.5, role
@@ -95,7 +97,8 @@ def test_only_the_theme_module_names_colours() -> None:
         if path.name == "theme.py":
             continue
         source = path.read_text(encoding="utf-8")
-        literals = set(re.findall(r"\bColors\.(\w+)", source)) - ROLES
+        literals = set(re.findall(r"\bColors\.(\w+)", source))
+        literals -= ROLES | {"TRANSPARENT", "with_opacity"}
         literals |= set(re.findall(r"#[0-9A-Fa-f]{3,8}\b", source))
         literals |= set(re.findall(r"color=[\"'](\w+)", source))
         assert not literals, f"{path.name} uses {sorted(literals)}; use a colour role"

@@ -8,16 +8,18 @@ categories and titles pass through the language filter (``iptv_core.filters``).
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from iptv_app.live_browser import FAVOURITES
+from iptv_app.live_browser import FAVOURITES, RECENT
 from iptv_core import AuthError, XtreamClient, XtreamError
-from iptv_core.cache import Catalogue, Item
+from iptv_core.cache import Catalogue, Item, SyncProgress
 from iptv_core.favourites import Favourites
 from iptv_core.filters import CatalogueFilter
 from iptv_core.models import Category, Movie, Series
+from iptv_core.progress import Progress, ProgressStore
+from iptv_core.recents import Recents
 from iptv_core.redact import redact
 
 log = logging.getLogger(__name__)
@@ -25,6 +27,8 @@ log = logging.getLogger(__name__)
 VodKind = Literal["movie", "series"]
 PAGE_SIZE = 120
 SEARCH_LIMIT = 200
+CONTINUE = "continue"  # pseudo category id, like FAVOURITES and RECENT
+CONTINUE_LIMIT = 40
 NOUN: dict[VodKind, str] = {"movie": "movies", "series": "series"}
 
 
@@ -40,7 +44,11 @@ class VodBrowser:
     items: list[Movie | Series] = field(default_factory=list)
     has_more: bool = False
     favourites: Favourites | None = None
+    recents: Recents | None = None
+    progress: ProgressStore | None = None
+    fractions: dict[int, float] = field(default_factory=dict)  # Continue watching bars
     favourite_ids: set[int] = field(default_factory=set)
+    notes: dict[int, str] = field(default_factory=dict)  # Recently watched: episode being watched
     searching: bool = False
     _offset: int = 0
 
@@ -52,10 +60,28 @@ class VodBrowser:
             self.favourite_ids = await self.favourites.ids(self.kind)
 
     def sidebar(self) -> list[Category]:
-        """The categories to list: Favourites first (when kept), then the provider's."""
-        if self.favourites is None:
-            return self.categories
-        return [Category(category_id=FAVOURITES, category_name="Favourites"), *self.categories]
+        """The categories to list: Favourites and Recent first (when kept), then the provider's."""
+        own: list[Category] = []
+        if self.progress is not None and self.recents is not None:
+            own.append(Category(category_id=CONTINUE, category_name="Continue watching"))
+        if self.favourites is not None:
+            own.append(Category(category_id=FAVOURITES, category_name="Favourites"))
+        if self.recents is not None:
+            own.append(Category(category_id=RECENT, category_name="Recently watched"))
+        return [*own, *self.categories]
+
+    async def record_watched(self, item: Movie | Series, note: str | None = None) -> None:
+        """Remember a played title; Recently watched shows it next time it opens."""
+        if self.recents is None:
+            return
+        try:
+            await self.recents.record_title(item, note)
+        except Exception as exc:  # history must never stop a title from playing
+            log.warning("Could not save the recent title: %s", type(exc).__name__)
+            return
+        if self.category_id == RECENT and not self.searching:
+            self.items = await self.recents.titles(self.kind)
+            self.notes = await self.recents.notes(self.kind)
 
     def is_favourite(self, item: Movie | Series) -> bool:
         return _id(item) in self.favourite_ids
@@ -71,7 +97,9 @@ class VodBrowser:
             self.favourite_ids.discard(_id(item))
         return starred
 
-    async def refresh_if_stale(self, force: bool = False) -> str | None:
+    async def refresh_if_stale(
+        self, force: bool = False, on_progress: Callable[[SyncProgress], None] | None = None
+    ) -> str | None:
         """Sync this kind when the cache is old. Returns an error message, if any.
 
         On failure the cached list stays usable.
@@ -80,7 +108,7 @@ class VodBrowser:
             return None
         noun = NOUN[self.kind]
         try:
-            await self.catalogue.sync(self.client, kinds=[self.kind])
+            await self.catalogue.sync(self.client, kinds=[self.kind], on_progress=on_progress)
         except AuthError:
             return (
                 "The server no longer accepts this account (it may have expired). "
@@ -110,6 +138,17 @@ class VodBrowser:
                 self.items = [i for i in saved if isinstance(i, Movie | Series)]
             self.has_more = False
             return
+        if self.category_id == CONTINUE:
+            if self.progress and self.recents and not self.items:
+                await self._load_continue(self.progress, self.recents)
+            self.has_more = False
+            return
+        if self.category_id == RECENT:
+            if self.recents and not self.items:
+                self.items = await self.recents.titles(self.kind)
+                self.notes = await self.recents.notes(self.kind)
+            self.has_more = False
+            return
         page = await self.catalogue.items_in_category(
             self.kind, self.category_id, limit=PAGE_SIZE + 1, offset=self._offset
         )
@@ -117,6 +156,16 @@ class VodBrowser:
         page = page[:PAGE_SIZE]
         self._offset += len(page)
         self.items += self._keep(page)
+
+    async def _load_continue(self, progress: ProgressStore, recents: Recents) -> None:
+        """Started, unfinished titles. Only stored entries are read; no catalogue is loaded."""
+        entries = await progress.recent(limit=400)
+        links = await progress.series_of([e.key for e in entries if e.key.startswith("episode:")])
+        titles = await recents.titles(self.kind)
+        found = continue_watching(self.kind, entries, links, titles)[:CONTINUE_LIMIT]
+        self.items = [item for item, _ in found]
+        self.fractions = {_id(item): p.fraction for item, p in found}
+        self.notes = await recents.notes(self.kind)
 
     async def search(self, text: str) -> None:
         """Replace the list with matches; empty text goes back to the category."""
@@ -144,6 +193,36 @@ class VodBrowser:
             for i in items
             if isinstance(i, Movie | Series) and self.language.title_allowed(i.name)
         ]
+
+
+def continue_watching(
+    kind: VodKind,
+    entries: Sequence[Progress],
+    links: dict[str, int],
+    titles: Sequence[Movie | Series],
+) -> list[tuple[Movie | Series, Progress]]:
+    """Pair stored progress with the titles seen recently; most recent first.
+
+    Movies match by id. An episode counts for its series (once, by its latest entry), and
+    only when its series link is known. Entries whose title is no longer in Recently
+    watched are left out: there is nothing to open for them.
+    """
+    by_id = {_id(t): t for t in titles if isinstance(t, Movie if kind == "movie" else Series)}
+    found: list[tuple[Movie | Series, Progress]] = []
+    seen: set[int] = set()
+    for entry in sorted(entries, key=lambda e: e.updated_at, reverse=True):
+        prefix, _, raw = entry.key.partition(":")
+        if kind == "movie" and prefix == "movie" and raw.isdigit():
+            title_id = int(raw)
+        elif kind == "series" and prefix == "episode" and entry.key in links:
+            title_id = links[entry.key]
+        else:
+            continue
+        title = by_id.get(title_id)
+        if title is not None and title_id not in seen:
+            seen.add(title_id)
+            found.append((title, entry))
+    return found
 
 
 def _id(item: Movie | Series) -> int:

@@ -1,15 +1,33 @@
-# Builds desktop apps. Runs from a release (via release-please.yml), by hand, or on a PR
+# Builds desktop apps. macOS is paused (issue #118): automatic runs build Windows only;
+# pick macos or both when starting this by hand.
+# Runs from a release (via release-please.yml), by hand, or on a PR
 # that changes the packaging, then checks that the packaged app starts.
+#
+# Test builds for a human: run this by hand on a PR's branch (Actions > Build apps >
+# Run workflow, or `gh workflow run build.yml --ref <branch> -f targets=windows`) and pick
+# which platform is needed. Each platform posts its own direct download link as a comment
+# on the PR as soon as its build finishes, so Windows never waits for a slow Mac runner.
 name: Build apps
 
 on:
   workflow_dispatch:
+    inputs:
+      targets:
+        description: Which build the tester needs
+        type: choice
+        options: [both, windows, macos]
+        default: windows
+      pr:
+        description: PR number to comment on (blank = the open PR for this branch)
+        type: string
+        default: ""
   pull_request:
     paths:
       - .github/workflows/build.yml
       - pyproject.toml
       - uv.lock
       - src/main.py
+      - packaging/**
   workflow_call:
     inputs:
       tag_name:
@@ -18,6 +36,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write # only used to post the test-download comment
 
 jobs:
   build:
@@ -27,11 +46,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            target: macos
-          - os: windows-latest
-            target: windows
+        include: >-
+          ${{ fromJSON(
+            inputs.targets == 'windows' && '[{"os":"windows-latest","target":"windows"}]'
+            || inputs.targets == 'macos' && '[{"os":"macos-latest","target":"macos"}]'
+            || inputs.targets == 'both' && '[{"os":"macos-latest","target":"macos"},{"os":"windows-latest","target":"windows"}]'
+            || '[{"os":"windows-latest","target":"windows"}]'
+          ) }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
@@ -78,18 +99,34 @@ jobs:
             smoke.png
             smoke.log
           if-no-files-found: ignore
-      - name: Package
+      - name: Package (zip, plus .dmg or setup .exe)
         shell: bash
-        run: |
-          cd build/${{ matrix.target }}
-          7z a "$GITHUB_WORKSPACE/open-iptv-player-${{ matrix.target }}.zip" . > /dev/null
+        run: bash packaging/package.sh "${{ matrix.target }}"
       - uses: actions/upload-artifact@v7
+        id: app
         with:
-          name: open-iptv-player-${{ matrix.target }}
-          path: open-iptv-player-${{ matrix.target }}.zip
+          # The attempt number keeps a re-run from replacing an earlier run's download.
+          name: open-iptv-player-${{ matrix.target }}-${{ github.run_attempt }}
+          path: dist/*
+          retention-days: 14
+      - name: Comment the download link on the PR
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          PR_INPUT: ${{ inputs.pr }}
+          TARGET: ${{ matrix.target }}
+          URL: ${{ steps.app.outputs.artifact-url }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: bash packaging/comment-download-link.sh
       - name: Attach to release
         if: inputs.tag_name != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag_name }}
         shell: bash
-        run: gh release upload "${{ inputs.tag_name }}" "open-iptv-player-${{ matrix.target }}.zip" --clobber
+        run: gh release upload "$TAG" dist/* --clobber

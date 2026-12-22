@@ -7,7 +7,7 @@ import pytest
 
 from iptv_core import recents as recents_module
 from iptv_core.favourites import Favourites
-from iptv_core.models import LiveChannel
+from iptv_core.models import LiveChannel, Movie, Series
 from iptv_core.recents import Recents
 
 
@@ -70,3 +70,50 @@ async def test_unreadable_row_is_skipped(recents: Recents) -> None:
 
 def test_issue_limit_is_thirty() -> None:
     assert recents_module.KEEP == 30
+
+
+async def test_movies_and_series_are_kept_apart_newest_first(recents: Recents) -> None:
+    for n in (1, 2, 3, 4):
+        await recents.record_title(Movie(stream_id=n, name=f"Demo Movie {n}"))
+    await recents.record_title(Series(series_id=1, name="Demo Show"))
+    await recents.record_title(Movie(stream_id=2, name="Demo Movie 2"))
+    assert [m.stream_id for m in await recents.titles("movie")] == [2, 4, 3]  # keep=3
+    shows = await recents.titles("series")
+    assert [s.name for s in shows] == ["Demo Show"]
+    assert [c.stream_id for c in await recents.channels()] == []
+
+
+async def test_unreadable_title_is_skipped(recents: Recents) -> None:
+    await recents.record_title(Movie(stream_id=1, name="Demo Movie 1"))
+    with recents._lock, recents._db:
+        recents._db.execute(
+            "INSERT INTO recent_vod (kind, item_id, item, watched_at)"
+            " VALUES ('movie', 9, '{bad', 9e9)"
+        )
+    assert [m.stream_id for m in await recents.titles("movie")] == [1]
+
+
+async def test_series_note_is_kept_replaced_and_migrated(tmp_path: Path) -> None:
+    import sqlite3
+
+    from iptv_app.main import episode_note
+    from iptv_core.models import Series
+
+    path = tmp_path / "lib.sqlite3"
+    old = sqlite3.connect(path)  # a file from before notes existed
+    old.execute(
+        "CREATE TABLE recent_vod (kind TEXT NOT NULL, item_id INTEGER NOT NULL,"
+        " item TEXT NOT NULL, watched_at REAL NOT NULL, PRIMARY KEY (kind, item_id))"
+    )
+    old.commit()
+    old.close()
+    recents = Recents(path)
+    show = Series(series_id=7, name="Demo Show")
+    await recents.record_title(show, "1. Pilot")
+    assert await recents.notes("series") == {7: "1. Pilot"}
+    await recents.record_title(show, "2. Second")
+    assert await recents.notes("series") == {7: "2. Second"}
+    assert [s.name for s in await recents.titles("series")] == ["Demo Show"]
+    assert episode_note(show, "Demo Show: 2. Second") == "2. Second"
+    assert episode_note(Movie(stream_id=1, name="A: B"), "A: B") is None
+    recents.close()

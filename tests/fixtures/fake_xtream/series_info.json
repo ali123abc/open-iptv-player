@@ -1,0 +1,7 @@
+{"701": {
+  "seasons": [{"season_number": 1, "name": "Season 1", "episode_count": 2}, {"season_number": 2, "name": "Season 2", "episode_count": 1}],
+  "info": {"name": "Harbour Lights", "cover": "", "plot": "A made-up drama.", "genre": "Drama", "rating": "8.1", "category_id": "20"},
+  "episodes": {
+    "1": [{"id": 9001, "episode_num": 1, "title": "S1E1 Pilot", "container_extension": "mp4", "season": 1, "info": {"duration_secs": 60, "plot": "The start."}},
+          {"id": 9002, "episode_num": 2, "title": "S1E2 Middle", "container_extension": "mp4", "season": 1, "info": {"duration_secs": 60}}],
+    "2": [{"id": 9003, "episode_num": 1, "title": "S2E1 Return", "container_extension": "mp4", "season": 2, "info": {"duration_secs": 60}}]}}}

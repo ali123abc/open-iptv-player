@@ -9,12 +9,26 @@ from collections.abc import Awaitable, Callable
 
 import flet as ft
 
-from iptv_app.guide_service import Guide, NowNext
+from iptv_app.guide_service import Guide, NowNext, clock_time
 from iptv_app.live_browser import FAVOURITES, RECENT, LiveBrowser
 from iptv_app.theme import metrics
+from iptv_app.views.parts import (
+    CATEGORY_HEIGHT,
+    CATEGORY_WIDTH,
+    category_tile,
+    search_field,
+    section_header,
+    skeleton_rows,
+    sync_progress_fraction,
+    sync_progress_text,
+    try_again_button,
+)
+from iptv_core.cache import SyncProgress
 from iptv_core.models import LiveChannel
 
-ROW_HEIGHT = 64
+clock = time.time  # replaced in tests
+ROW_HEIGHT = 84  # with the gap below
+PROGRESS_WIDTH = 120
 SEARCH_DELAY = 0.25  # seconds of quiet typing before searching
 NO_MATCH = "No channels match."
 NO_FAVOURITES = "No favourites yet. Click the star next to a channel to add it here."
@@ -22,21 +36,22 @@ NO_RECENT = "Channels you watch will show here."
 
 
 def _logo(channel: LiveChannel) -> ft.Control:
-    placeholder = ft.Icon(ft.Icons.LIVE_TV, size=28, color=ft.Colors.ON_SURFACE_VARIANT)
-    if not channel.stream_icon:
-        return ft.Container(placeholder, width=48, alignment=ft.Alignment.CENTER)
-    return ft.Image(
-        src=channel.stream_icon,
-        width=48,
-        height=40,
-        fit=ft.BoxFit.CONTAIN,
-        error_content=placeholder,
+    """Every logo sits in the same box, so names line up whatever the provider sends."""
+    placeholder = ft.Icon(ft.Icons.LIVE_TV, size=24, color=ft.Colors.ON_SURFACE_VARIANT)
+    return ft.Container(
+        ft.Image(src=channel.stream_icon, fit=ft.BoxFit.CONTAIN, error_content=placeholder)
+        if channel.stream_icon
+        else placeholder,
+        width=64,
+        height=48,
+        alignment=ft.Alignment.CENTER,
+        bgcolor=ft.Colors.SURFACE_DIM,
+        border_radius=metrics().radius_small,
+        clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
     )
 
 
-def _own_icon(category_id: str) -> ft.Control | None:
-    icons = {FAVOURITES: ft.Icons.STAR, RECENT: ft.Icons.HISTORY}
-    return ft.Icon(icons[category_id], size=18) if category_id in icons else None
+OWN_ICONS = {FAVOURITES: ft.Icons.STAR, RECENT: ft.Icons.HISTORY}
 
 
 class LiveView(ft.Container):
@@ -59,39 +74,34 @@ class LiveView(ft.Container):
         self.on_category_opened = on_category_opened
         self.start_category = start_category
         self._search_task: asyncio.Task[None] | None = None
+        self._started = False
 
-        self.categories = ft.ListView(item_extent=48, expand=True)
+        self.categories = ft.ListView(item_extent=CATEGORY_HEIGHT, expand=True)
         self.channels = ft.ListView(item_extent=ROW_HEIGHT, expand=True)
         self.message = ft.Text(color=ft.Colors.ON_SURFACE_VARIANT)
         self.progress = ft.ProgressBar(visible=False)
-        self.search_box = ft.TextField(
-            hint_text="Search channels",
-            prefix_icon=ft.Icons.SEARCH,
-            dense=True,
-            expand=True,
-            on_change=self._on_search_change,
-        )
+        self.retry = try_again_button(self._refresh)
+        self.clear = ft.TextButton("Clear search", visible=False, on_click=self._clear_search)
+        self.search_box = search_field("Search channels", self._on_search_change)
 
         async def sign_out(_: ft.Event[ft.IconButton]) -> None:
             await on_sign_out()
 
-        header = ft.Row(
+        header = section_header(
+            "Live TV",
+            self.search_box,
             [
-                ft.Text("Live TV", theme_style=ft.TextThemeStyle.HEADLINE_LARGE),
-                self.search_box,
                 ft.IconButton(ft.Icons.REFRESH, tooltip="Update channels", on_click=self._refresh),
                 ft.IconButton(
                     ft.Icons.EVENT_NOTE, tooltip="TV guide source", on_click=self._guide_clicked
                 ),
                 ft.IconButton(ft.Icons.LOGOUT, tooltip="Sign out", on_click=sign_out),
             ],
-            spacing=metrics().gap,
         )
         body = ft.Row(
             [
-                ft.Container(self.categories, width=280),
-                ft.VerticalDivider(width=1),
-                ft.Column([self.message, self.channels], expand=True),
+                ft.Container(self.categories, width=CATEGORY_WIDTH),
+                ft.Column([self.message, self.retry, self.clear, self.channels], expand=True),
             ],
             expand=True,
         )
@@ -103,7 +113,17 @@ class LiveView(ft.Container):
 
     # ---- Lifecycle ------------------------------------------------------------------
 
+    def close(self) -> None:
+        """Stop background work when this view is replaced, e.g. by a theme change."""
+        for task in (self._guide_task, self._search_task):
+            if task:
+                task.cancel()
+
     async def start(self) -> None:
+        """Load and show the list. Only once, and only after the view is on the page."""
+        if self._started:
+            return
+        self._started = True
         await self.browser.load_categories()
         if not self.browser.categories:
             await self._sync(force=True)
@@ -115,10 +135,26 @@ class LiveView(ft.Container):
         self.progress.visible = True
         busy = "Updating" if self.browser.categories else "Loading"
         self.message.value = f"{busy} channels…"
+        self.retry.visible = False
+        if not self.browser.categories:
+            self.channels.controls = skeleton_rows()
         self.update()
-        error = await self.browser.refresh_if_stale(force=force)
+        first_load = not self.browser.categories
+        self.progress.value = None
+
+        def on_progress(p: SyncProgress) -> None:
+            if not first_load:
+                return
+            self.progress.value = sync_progress_fraction(p)
+            self.message.value = sync_progress_text("channels", p)
+            self.update()
+
+        error = await self.browser.refresh_if_stale(force=force, on_progress=on_progress)
         self.progress.visible = False
         self.message.value = error or ""
+        self.retry.visible = bool(error)
+        if error and not self.browser.categories:
+            self.channels.controls = []
         await self._show_categories()
 
     async def _show_categories(self) -> None:
@@ -128,12 +164,11 @@ class LiveView(ft.Container):
             first = self.start_category if self.start_category in ids else cats[0].category_id
             await self._open(first)
         self.categories.controls = [
-            ft.ListTile(
-                leading=_own_icon(c.category_id),
-                title=ft.Text(c.category_name, no_wrap=True),
-                dense=True,
-                selected=c.category_id == self.browser.category_id,
-                on_click=self._category_clicked(c.category_id),
+            category_tile(
+                c.category_name,
+                c.category_id == self.browser.category_id,
+                self._category_clicked(c.category_id),
+                OWN_ICONS.get(c.category_id),
             )
             for c in self.browser.sidebar()
         ]
@@ -166,6 +201,7 @@ class LiveView(ft.Container):
         if self.browser.has_more:
             rows.append(ft.TextButton("Show more", on_click=self._more))
         self.channels.controls = rows
+        self.clear.visible = bool(self.search_box.value) and not self.browser.channels
         self._want_guide()
         hints = (NO_MATCH, NO_FAVOURITES, NO_RECENT)
         if self.search_box.value and not self.browser.channels:
@@ -183,36 +219,61 @@ class LiveView(ft.Container):
             self._show_channels()  # drawn from state when the list is shown again
             await self.on_play(channel)
 
-        trailing = None
+        star = None
         if self.browser.favourites is not None:
             starred = channel.stream_id in self.browser.favourite_ids
-            trailing = ft.IconButton(
+            star = ft.IconButton(
                 ft.Icons.STAR if starred else ft.Icons.STAR_BORDER,
+                icon_color=ft.Colors.PRIMARY if starred else ft.Colors.ON_SURFACE_VARIANT,
                 tooltip="Remove from favourites" if starred else "Add to favourites",
                 on_click=self._star_clicked(channel),
             )
+        info = self._now.get(channel.name)
+        # The guide is only looked up now and then: leave out a programme that has ended.
+        now = info.now if info and info.now and info.now.stop > clock() else None
+        trailing = [self._progress(info)] if info and now else []
         return ft.ListTile(
             leading=_logo(channel),
-            title=ft.Text(channel.name, no_wrap=True),
-            subtitle=self._on_now(channel.name),
-            trailing=trailing,
+            title=ft.Text(
+                channel.name,
+                theme_style=ft.TextThemeStyle.TITLE_MEDIUM,
+                no_wrap=True,
+                overflow=ft.TextOverflow.ELLIPSIS,
+            ),
+            subtitle=ft.Text(
+                now.title,
+                color=ft.Colors.ON_SURFACE_VARIANT,
+                no_wrap=True,
+                overflow=ft.TextOverflow.ELLIPSIS,
+            )
+            if now
+            else None,
+            trailing=ft.Row([*trailing, *([star] if star else [])], tight=True),
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
+            # A tile keeps its content at the top of a taller row, so pad it to the middle.
+            min_vertical_padding=16 if now else 27,
+            margin=ft.Margin.only(bottom=metrics().gap_small),
             on_click=play,
         )
 
-    def _on_now(self, name: str) -> ft.Control | None:
-        info = self._now.get(name)
-        if info is None or info.now is None:
-            return None
+    def _progress(self, info: NowNext) -> ft.Control:
+        assert info.now is not None
+        until = clock_time(info.now.stop)
         return ft.Column(
             [
                 ft.Text(
-                    info.now.title,
+                    f"Until {until}" if until else "",
                     theme_style=ft.TextThemeStyle.BODY_SMALL,
                     color=ft.Colors.ON_SURFACE_VARIANT,
-                    no_wrap=True,
                 ),
-                ft.ProgressBar(value=info.progress(time.time()), bar_height=3, width=160),
+                ft.ProgressBar(
+                    value=info.progress(clock()),
+                    width=PROGRESS_WIDTH,
+                    bgcolor=ft.Colors.OUTLINE_VARIANT,
+                    border_radius=metrics().gap_tiny,
+                ),
             ],
+            alignment=ft.MainAxisAlignment.CENTER,
             spacing=metrics().gap_tiny,
         )
 
@@ -308,7 +369,17 @@ class LiveView(ft.Container):
         self.update()
 
     async def _refresh(self, _: ft.Event[ft.IconButton]) -> None:
+        if self.progress.visible:
+            return  # already updating
         await self._sync(force=True)
+
+    async def _clear_search(self, _: ft.Event[ft.TextButton]) -> None:
+        if self._search_task:
+            self._search_task.cancel()
+        self.search_box.value = ""
+        await self.browser.search("")
+        self._show_channels()
+        self.update()
 
     async def _on_search_change(self, _: ft.Event[ft.TextField]) -> None:
         if self._search_task:
