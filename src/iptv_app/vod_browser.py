@@ -8,7 +8,6 @@ categories and titles pass through the language filter (``iptv_core.filters``).
 from __future__ import annotations
 
 import logging
-import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
@@ -69,7 +68,7 @@ class VodBrowser:
             return
         try:
             await self.recents.record_title(item)
-        except sqlite3.Error as exc:
+        except Exception as exc:  # history must never stop a title from playing
             log.warning("Could not save the recent title: %s", type(exc).__name__)
             return
         if self.category_id == RECENT and not self.searching:
