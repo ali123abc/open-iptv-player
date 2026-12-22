@@ -79,19 +79,21 @@ async def test_no_expiry_date_means_no_limit(creds: Credentials, api: respx.Mock
     assert (await check_account(creds)).error is None
 
 
-async def test_all_connections_in_use(creds: Credentials, api: respx.MockRouter) -> None:
+async def test_all_in_use_warns_but_signs_in(creds: Credentials, api: respx.MockRouter) -> None:
     user = {"auth": 1, "status": "Active", "max_connections": "1", "active_cons": "1"}
     body = {"user_info": user}
     api.get("/player_api.php").respond(json=body)
     result = await check_account(creds)
-    assert result.error is not None and "All 1 connection on this account" in result.error
+    assert result.error is None and result.info is not None  # a warning, not a block
+    assert result.notice is not None and "All 1 connection on this account" in result.notice
 
 
 async def test_free_connection_signs_in(creds: Credentials, api: respx.MockRouter) -> None:
     user = {"auth": 1, "status": "Active", "max_connections": "2", "active_cons": "1"}
     body = {"user_info": user}
     api.get("/player_api.php").respond(json=body)
-    assert (await check_account(creds)).error is None
+    result = await check_account(creds)
+    assert result.error is None and result.notice is None
 
 
 async def test_unexpected_response_shape_gives_a_message(
@@ -116,8 +118,7 @@ async def test_invalid_url_does_not_escape() -> None:
         ({"exp_date": "0"}, False),
         ({"exp_date": ""}, False),
         ({"max_connections": "0", "active_cons": "5"}, False),
-        ({"max_connections": "2", "active_cons": "3"}, True),
-        ({"max_connections": "2"}, False),
+        ({"max_connections": "2", "active_cons": "5"}, False),
     ],
 )
 async def test_account_limit_boundaries(
@@ -132,4 +133,4 @@ async def test_plural_connection_wording(creds: Credentials, api: respx.MockRout
     user = {"auth": 1, "status": "Active", "max_connections": "2", "active_cons": "2"}
     api.get("/player_api.php").respond(json={"user_info": user})
     result = await check_account(creds)
-    assert result.error is not None and "All 2 connections" in result.error
+    assert result.notice is not None and "All 2 connections" in result.notice

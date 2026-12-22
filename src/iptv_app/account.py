@@ -31,6 +31,7 @@ def is_plain_http(url: str) -> bool:
 class SignInResult:
     info: AccountInfo | None = None
     error: str | None = None
+    notice: str | None = None  # sign-in worked, but the user should know this
 
 
 async def check_account(creds: Credentials, clock: Callable[[], float] = time.time) -> SignInResult:
@@ -60,20 +61,27 @@ async def check_account(creds: Credentials, clock: Callable[[], float] = time.ti
     status = (info.user_info.status or "").lower()
     if status and status != "active":
         return SignInResult(error=f"The account is not active (status: {info.user_info.status}).")
-    problem = _account_problem(info, clock())
-    return SignInResult(error=problem) if problem else SignInResult(info=info)
+    problem = _expiry_problem(info, clock())
+    if problem:
+        return SignInResult(error=problem)
+    return SignInResult(info=info, notice=_connections_notice(info))
 
 
-def _account_problem(info: AccountInfo, now: float) -> str | None:
-    """A plain-language reason the account can't be used, though its status says Active."""
-    user = info.user_info
-    if user.exp_date and user.exp_date <= now:
-        when = datetime.fromtimestamp(user.exp_date, UTC).strftime("%d %b %Y")
+def _expiry_problem(info: AccountInfo, now: float) -> str | None:
+    """Why the account can't be used although its status says Active."""
+    expires = info.user_info.exp_date
+    if expires and expires <= now:
+        when = datetime.fromtimestamp(expires, UTC).strftime("%d %b %Y")
         return f"The subscription expired on {when}. Renew it with your provider."
-    limit = user.max_connections
-    if limit and (user.active_cons or 0) >= limit:
+    return None
+
+
+def _connections_notice(info: AccountInfo) -> str | None:
+    """A warning, not a block: the provider's count can lag behind a closed stream."""
+    limit = info.user_info.max_connections
+    if limit and (info.user_info.active_cons or 0) >= limit:
         return (
-            f"All {limit} connection{'s' if limit != 1 else ''} on this account "
-            "are in use. Close the player on other devices and try again."
+            f"All {limit} connection{'s' if limit != 1 else ''} on this account look in use, "
+            "so playback may not start until another device stops."
         )
     return None
