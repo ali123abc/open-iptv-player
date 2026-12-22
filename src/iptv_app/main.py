@@ -266,7 +266,7 @@ class App:
     ) -> None:
         self._stop_player_guide()  # a line still on its way belongs to the old stream
 
-        async def start() -> PlayerView:
+        async def open_player() -> PlayerView:
             # Runs only after the previous stream has been released.
             player = PlayerView(
                 title,
@@ -281,7 +281,7 @@ class App:
             return player
 
         try:
-            await self.streams.open(start)
+            await self.streams.open(open_player)
         except Exception:
             log.warning("Could not start the player")
             await self.back_from_player()

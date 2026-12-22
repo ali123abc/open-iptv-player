@@ -147,3 +147,26 @@ async def test_a_failing_player_never_breaks_saving(tmp_path: Path) -> None:
     await asyncio.sleep(0)
     assert await store.recent() == []
     store.close()
+
+
+async def test_app_passes_the_resume_point_to_the_player(
+    client: XtreamClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Through the real ``App.play``: a local helper once shadowed ``start`` there."""
+    from iptv_app.main import App
+    from iptv_app.playback import OneStream
+    from iptv_core.settings import Settings
+
+    store = ProgressStore(tmp_path / "p.sqlite3")
+    shown: list[object] = []
+    app = App.__new__(App)  # the real one needs a page
+    app.client, app.settings, app.streams = client, Settings(), OneStream()
+    app.progress, app._player_guide_task, app.detail_view = store, None, None
+    monkeypatch.setattr(app, "show", shown.append)
+    await app.play("Demo Film", URL, key=movie_key(501), start=754.0)
+    player = cast(PlayerView, shown[-1])
+    assert player._start_at == 754.0 and player._key == movie_key(501)
+    assert player._progress is store
+    await app.play("Demo News", URL, live=True)
+    assert cast(PlayerView, shown[-1])._progress is None
+    store.close()
