@@ -130,12 +130,19 @@ class App:
         """Apply a theme at once. The player is not on screen here, so no stream is touched."""
         if key not in THEMES or key == self.settings.theme or self.client is None:
             return
+        if self.streams.current is not None:
+            return  # rebuilding would drop a player that still holds the line
         self.settings.theme = key
-        await asyncio.to_thread(save_settings, self.settings)
+        try:
+            await asyncio.to_thread(save_settings, self.settings)
+        except OSError:
+            log.warning("Could not save the theme")
         apply_theme(self.page, THEMES[key])
         for section in self.sections:  # the old screens go; their cache handles stay open
             if isinstance(section, VodView | SearchView):
                 section.close()
+        if self.live_view is not None:
+            self.live_view.close()
         view = self._build_home(selected=len(self.sections) - 1)
         self.live_view = view
         await view.start()
@@ -143,7 +150,10 @@ class App:
 
     async def set_check_updates(self, enabled: bool) -> None:
         self.settings.check_updates = enabled
-        await asyncio.to_thread(save_settings, self.settings)
+        try:
+            await asyncio.to_thread(save_settings, self.settings)
+        except OSError:
+            log.warning("Could not save the update setting")
 
     async def _check_for_update(self) -> None:
         """Once a day, tell people about a newer release, once per version (ADR 0014)."""
