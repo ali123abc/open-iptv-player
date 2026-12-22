@@ -1,4 +1,6 @@
-# Builds desktop apps. Runs from a release (via release-please.yml), by hand, or on a PR
+# Builds desktop apps. macOS is paused (issue #118): automatic runs build Windows only;
+# pick macos or both when starting this by hand.
+# Runs from a release (via release-please.yml), by hand, or on a PR
 # that changes the packaging, then checks that the packaged app starts.
 #
 # Test builds for a human: run this by hand on a PR's branch (Actions > Build apps >
@@ -14,7 +16,7 @@ on:
         description: Which build the tester needs
         type: choice
         options: [both, windows, macos]
-        default: both
+        default: windows
       pr:
         description: PR number to comment on (blank = the open PR for this branch)
         type: string
@@ -48,7 +50,8 @@ jobs:
           ${{ fromJSON(
             inputs.targets == 'windows' && '[{"os":"windows-latest","target":"windows"}]'
             || inputs.targets == 'macos' && '[{"os":"macos-latest","target":"macos"}]'
-            || '[{"os":"macos-latest","target":"macos"},{"os":"windows-latest","target":"windows"}]'
+            || inputs.targets == 'both' && '[{"os":"macos-latest","target":"macos"},{"os":"windows-latest","target":"windows"}]'
+            || '[{"os":"windows-latest","target":"windows"}]'
           ) }}
     steps:
       - uses: actions/checkout@v7
