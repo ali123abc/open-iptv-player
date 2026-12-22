@@ -53,6 +53,9 @@ async def test_wrong_password_is_rejected_like_a_real_provider(server: FakeXtrea
     async with XtreamClient(creds(server, "nope")) as c:
         with pytest.raises(AuthError):
             await c.account_info()
+
+
+def test_wrong_password_answers_auth_zero_with_http_200(server: FakeXtreamServer) -> None:
     r = httpx.get(f"{server.url}/player_api.php", params={"username": "x", "password": "y"})
     assert r.status_code == 200
     assert r.json() == {"user_info": {"auth": 0}}
@@ -110,6 +113,7 @@ async def test_redirect_to_a_second_host_is_followed() -> None:
 
 def test_second_stream_is_refused_on_a_one_connection_line() -> None:
     with FakeXtreamServer(quirks=Quirks(single_connection=True)) as s:
+        s.stream_gate.clear()  # hold the first stream open until the test has asked again
         path = f"/movie/{DEMO_USER}/{DEMO_PASSWORD}/501.mp4"
         first = http.client.HTTPConnection("127.0.0.1", s.port)
         first.request("GET", path)
@@ -117,4 +121,5 @@ def test_second_stream_is_refused_on_a_one_connection_line() -> None:
         resp.read(1024)  # the first stream is open and still sending
         second = httpx.get(f"{s.url}{path}")
         assert second.status_code == 403
+        s.stream_gate.set()
         first.close()

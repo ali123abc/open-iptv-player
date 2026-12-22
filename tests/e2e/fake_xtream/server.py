@@ -50,6 +50,9 @@ class FakeXtreamServer:
         self._lock = threading.Lock()
         self._seen: set[str] = set()
         self._active_streams = 0
+        # Streams pause after the first chunk while this is cleared (for deterministic tests).
+        self.stream_gate = threading.Event()
+        self.stream_gate.set()
         self._video = (DATA / "demo.mp4").read_bytes()
         self._httpd = ThreadingHTTPServer(("127.0.0.1", port), _make_handler(self))
         self._httpd.daemon_threads = True
@@ -295,6 +298,7 @@ def _make_handler(srv: FakeXtreamServer) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             for pos in range(start, end + 1, CHUNK):
                 self.wfile.write(data[pos : min(pos + CHUNK, end + 1)])
+                srv.stream_gate.wait(10)
                 if srv.quirks.single_connection:
                     time.sleep(0.02)  # keep the line busy long enough to be observed
 
