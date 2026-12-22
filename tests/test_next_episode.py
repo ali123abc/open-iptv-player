@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 from typing import Any, cast
 
 import flet_video as fv  # type: ignore[import-untyped]
@@ -16,6 +17,8 @@ from iptv_app.views.player import PlayerView
 from iptv_core import XtreamClient
 from iptv_core.models import Series, SeriesInfo
 
+_ENDED = SimpleNamespace(data=True)  # flet-video sends the stream's bool
+_OPENED = SimpleNamespace(data=False)  # ...which is false when a video loads
 URL = "http://xtream.example.invalid/series/demo_user/demo_pass/1.mkv"
 
 
@@ -62,7 +65,7 @@ async def test_next_button_plays_the_next_episode() -> None:
 async def test_autoplay_starts_the_next_episode_after_the_countdown() -> None:
     started: list[str] = []
     player = _player(started)
-    player.video.on_complete(None)
+    player.video.on_complete(_ENDED)
     assert player.autoplay_card.visible
     await player._countdown  # type: ignore[misc]
     assert started == ["next"]
@@ -72,7 +75,7 @@ async def test_autoplay_starts_the_next_episode_after_the_countdown() -> None:
 async def test_cancel_stops_autoplay() -> None:
     started: list[str] = []
     player = _player(started)
-    player.video.on_complete(None)
+    player.video.on_complete(_ENDED)
     player.cancel_autoplay()
     await asyncio.sleep(0)
     assert started == [] and not player.autoplay_card.visible
@@ -81,7 +84,7 @@ async def test_cancel_stops_autoplay() -> None:
 async def test_leaving_the_player_cancels_autoplay() -> None:
     started: list[str] = []
     player = _player(started)
-    player.video.on_complete(None)
+    player.video.on_complete(_ENDED)
     task = player._countdown
     await player.release()
     await asyncio.sleep(0)
@@ -99,14 +102,14 @@ async def test_handing_over_is_not_cancelled_by_releasing_the_old_player() -> No
         log.append("opened")
 
     player.next_up = NextUp("Next", play)
-    player.video.on_complete(None)
+    player.video.on_complete(_ENDED)
     await player._countdown  # type: ignore[misc]
     assert log == ["opened"]
 
 
 async def test_nothing_happens_when_there_is_no_next_episode() -> None:
     player = _player([], with_next=False)
-    player.video.on_complete(None)
+    player.video.on_complete(_ENDED)
     assert player._countdown is None and not player.autoplay_card.visible
 
 
@@ -141,10 +144,21 @@ async def test_episode_rows_hand_the_player_the_following_episode(
 async def test_a_second_end_event_or_play_now_starts_the_episode_once() -> None:
     started: list[str] = []
     player = _player(started)
-    player.video.on_complete(None)
+    player.video.on_complete(_ENDED)
     first = player._countdown
-    player.video.on_complete(None)  # a repeated event during the countdown
+    player.video.on_complete(_ENDED)  # a repeated event during the countdown
     assert player._countdown is first
     await player.play_next()  # "Play now" cancels the timer
     await asyncio.sleep(0)
     assert started == ["next"] and first is not None and first.cancelled()
+
+
+async def test_opening_a_video_does_not_show_the_countdown() -> None:
+    """Regression: the player reports ``completed=False`` on every load, not only at the end."""
+    player = _player([])
+    for data in (_OPENED, SimpleNamespace(data="false"), SimpleNamespace(data=None)):
+        player.video.on_complete(data)
+    assert player._countdown is None and not player.autoplay_card.visible
+    player.video.on_complete(SimpleNamespace(data="true"))  # the string form also counts
+    assert player._countdown is not None and player.autoplay_card.visible
+    player.cancel_autoplay()
