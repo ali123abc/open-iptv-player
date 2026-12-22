@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from iptv_core import AuthError, XtreamClient, XtreamError
-from iptv_core.cache import Catalogue
+from iptv_core.cache import Catalogue, SyncProgress
 from iptv_core.favourites import Favourites
 from iptv_core.models import Category, LiveChannel
 from iptv_core.recents import Recents
@@ -72,7 +73,9 @@ class LiveBrowser:
                 self.channels = [c for c in self.channels if c.stream_id != channel.stream_id]
         return starred
 
-    async def refresh_if_stale(self, force: bool = False) -> str | None:
+    async def refresh_if_stale(
+        self, force: bool = False, on_progress: Callable[[SyncProgress], None] | None = None
+    ) -> str | None:
         """Sync live channels when the cache is old. Returns an error message, if any.
 
         On failure the cached channels stay usable.
@@ -80,7 +83,7 @@ class LiveBrowser:
         if not force and not await self.catalogue.is_stale("live"):
             return None
         try:
-            await self.catalogue.sync(self.client, kinds=["live"])
+            await self.catalogue.sync(self.client, kinds=["live"], on_progress=on_progress)
         except AuthError:
             return (
                 "The server no longer accepts this account (it may have expired). "
