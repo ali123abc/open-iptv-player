@@ -89,4 +89,5 @@ security issues as described in [SECURITY.md](SECURITY.md).
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Bundled software and its licences (the video engine is LGPL):
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
