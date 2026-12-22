@@ -7,9 +7,15 @@ import pytest
 import respx
 
 from conftest import load
-from iptv_app.detail import UNAVAILABLE, MovieDetail, SeriesDetail, format_duration
+from iptv_app.detail import (
+    UNAVAILABLE,
+    MovieDetail,
+    SeriesDetail,
+    format_duration,
+    next_episode,
+)
 from iptv_core import XtreamClient
-from iptv_core.models import Movie, Series, SeriesInfo
+from iptv_core.models import Episode, Movie, Series, SeriesInfo
 
 MOVIE = Movie(stream_id=501, name="Demo Film (2024)", rating=6.0, container_extension="mkv")
 SERIES = Series(series_id=701, name="Demo Drama Series", plot="Catalogue plot.", rating=7.0)
@@ -119,3 +125,38 @@ def test_labels_fall_back(client: XtreamClient) -> None:
     )
     assert d.season_label(1) == "Book One"
     assert d.episode_label(d.info.episodes_in(1)[0]) == "Episode 5"
+
+
+def _info(**seasons: list[tuple[int, int | None]]) -> SeriesInfo:
+    """Episodes as (id, episode number) for each season, keyed ``s1``, ``s2``..."""
+    return SeriesInfo.model_validate(
+        {
+            "episodes": {
+                k[1:]: [{"id": i, "episode_num": n, "season": int(k[1:])} for i, n in eps]
+                for k, eps in seasons.items()
+            }
+        }
+    )
+
+
+def test_next_episode_runs_through_a_season_then_the_next() -> None:
+    info = _info(s1=[(12, 2), (11, 1)], s2=[(21, 1)])  # rows can come out of order
+    ep = {e.id: e for n in info.season_numbers for e in info.episodes_in(n)}
+    assert next_episode(info, ep[11]) == ep[12]
+    assert next_episode(info, ep[12]) == ep[21]  # season boundary
+    assert next_episode(info, ep[21]) is None  # nothing after the last
+
+
+def test_next_episode_skips_gaps_and_puts_specials_last() -> None:
+    info = _info(s0=[(1, 1)], s1=[(11, 1), (13, 3)], s3=[(31, 1)])  # no episode 2, no season 2
+    ep = {e.id: e for n in info.season_numbers for e in info.episodes_in(n)}
+    assert next_episode(info, ep[11]) == ep[13]
+    assert next_episode(info, ep[13]) == ep[31]
+    assert next_episode(info, ep[31]) == ep[1]  # Specials come after the numbered seasons
+    assert next_episode(info, ep[1]) is None
+
+
+def test_next_episode_of_an_unknown_episode_is_none() -> None:
+    info = _info(s1=[(11, 1)])
+    other = Episode(id=999)
+    assert next_episode(info, other) is None

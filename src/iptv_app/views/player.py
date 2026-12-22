@@ -2,21 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 import flet as ft
 import flet_video as fv  # type: ignore[import-untyped]
 
-from iptv_app.playback import friendly_error
+from iptv_app.playback import NextUp, friendly_error
 from iptv_app.theme import metrics
 
 log = logging.getLogger(__name__)
 
 SUBTITLES_ON = "Hide subtitles"
 SUBTITLES_OFF = "Show subtitles"
+AUTOPLAY_SECONDS = 8  # how long the next episode waits before it starts
 TITLE_WIDTH = 640  # fits beside Back in the narrowest window
 TRACK = ft.Colors.with_opacity(0.3, ft.Colors.ON_SURFACE)
 
@@ -73,9 +76,16 @@ class PlayerView(ft.Container):
     """Shows one stream. ``release`` stops it and disposes the native player."""
 
     def __init__(
-        self, title: str, url: str, on_back: Callable[[], Awaitable[None]], live: bool = False
+        self,
+        title: str,
+        url: str,
+        on_back: Callable[[], Awaitable[None]],
+        live: bool = False,
+        next_up: NextUp | None = None,
     ) -> None:
         self.title = title
+        self.next_up = next_up
+        self._countdown: asyncio.Task[None] | None = None
         self._started = time.monotonic()
 
         async def back(_: ft.Event[ft.IconButton] | ft.Event[ft.FilledButton]) -> None:
@@ -119,6 +129,7 @@ class PlayerView(ft.Container):
         # Live channels rarely carry subtitles, so only movies and episodes get the button.
         self.subtitles_on = True
         self.subtitle_buttons = [] if live else [self._subtitle_button() for _ in range(2)]
+        self.next_buttons = [self._next_button() for _ in range(2)] if next_up else []
         self.video = fv.Video(
             playlist=[fv.VideoMedia(url)],
             autoplay=True,
@@ -126,15 +137,20 @@ class PlayerView(ft.Container):
             title="Open IPTV Player",
             controls={
                 fv.VideoControlsMode.NORMAL: _controls(
-                    [back_button, heading(self.guides[0])], live, self.subtitle_buttons[:1]
+                    [back_button, heading(self.guides[0])],
+                    live,
+                    [*self.next_buttons[:1], *self.subtitle_buttons[:1]],
                 ),
                 # Full screen is left with its own button or Esc, and only then Back.
                 fv.VideoControlsMode.FULLSCREEN: _controls(
-                    [heading(self.guides[1])], live, self.subtitle_buttons[1:]
+                    [heading(self.guides[1])],
+                    live,
+                    [*self.next_buttons[1:], *self.subtitle_buttons[1:]],
                 ),
             },
             on_error=self._on_error,
             on_load=self._on_load,
+            on_complete=self._on_complete,
         )
         self.error = ft.Text(text_align=ft.TextAlign.CENTER)
         self.error_card = ft.Container(
@@ -154,13 +170,85 @@ class PlayerView(ft.Container):
             bgcolor=ft.Colors.SURFACE_CONTAINER,
             border_radius=metrics().radius,
         )
+        self.autoplay_text = ft.Text(text_align=ft.TextAlign.CENTER)
+        self.autoplay_card = ft.Container(
+            ft.Column(
+                [
+                    self.autoplay_text,
+                    ft.Row(
+                        [
+                            ft.FilledButton("Play now", on_click=self.play_next),
+                            ft.OutlinedButton("Cancel", on_click=self.cancel_autoplay),
+                        ],
+                        alignment=ft.MainAxisAlignment.CENTER,
+                    ),
+                ],
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                spacing=metrics().gap,
+                tight=True,
+            ),
+            visible=False,
+            width=440,
+            padding=metrics().gap_large,
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
+            border_radius=metrics().radius,
+        )
         super().__init__(
             content=ft.Stack(
-                [self.video, self.error_card], alignment=ft.Alignment.CENTER, expand=True
+                [self.video, self.error_card, self.autoplay_card],
+                alignment=ft.Alignment.CENTER,
+                expand=True,
             ),
             bgcolor=ft.Colors.SHADOW,
             expand=True,
         )
+
+    def _next_button(self) -> ft.IconButton:
+        assert self.next_up is not None
+        return ft.IconButton(
+            ft.Icons.SKIP_NEXT,
+            tooltip=f"Next episode: {self.next_up.title}",
+            on_click=self.play_next,
+            icon_color=ft.Colors.ON_SURFACE,
+        )
+
+    async def play_next(self, _: ft.Event[Any] | None = None) -> None:
+        """Hand over to the next episode; the app releases this stream before it opens."""
+        if self.next_up is None:
+            return
+        self._cancel_countdown()
+        await self.next_up.play()
+
+    def cancel_autoplay(self, _: ft.Event[ft.OutlinedButton] | None = None) -> None:
+        self._cancel_countdown()
+        self.autoplay_card.visible = False
+        with contextlib.suppress(RuntimeError):  # not on screen
+            self.autoplay_card.update()
+
+    def _cancel_countdown(self) -> None:
+        task, self._countdown = self._countdown, None
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+
+    def _on_complete(self, _: ft.Event[fv.Video]) -> None:
+        """The episode ended: offer the next one, and start it unless cancelled."""
+        if self.next_up is None or self._countdown is not None:
+            return
+        self.video.fullscreen = False  # the card sits in the window, not over full screen
+        with contextlib.suppress(RuntimeError):  # not on screen
+            self.video.update()
+        self.autoplay_card.visible = True
+        self._countdown = asyncio.create_task(self._count_down())
+
+    async def _count_down(self) -> None:
+        assert self.next_up is not None
+        for left in range(AUTOPLAY_SECONDS, 0, -1):
+            self.autoplay_text.value = f"Next: {self.next_up.title}\nStarting in {left} s"
+            with contextlib.suppress(RuntimeError):  # not on screen
+                self.autoplay_card.update()
+            await asyncio.sleep(1)
+        self._countdown = None  # so releasing this player doesn't cancel its own hand-over
+        await self.next_up.play()
 
     def _subtitle_button(self) -> ft.IconButton:
         return ft.IconButton(
@@ -194,6 +282,7 @@ class PlayerView(ft.Container):
 
     async def release(self) -> None:
         """Stop playback and drop the native player so the server connection closes."""
+        self._cancel_countdown()
         try:
             await self.video.stop()
         finally:
