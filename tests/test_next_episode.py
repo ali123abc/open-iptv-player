@@ -162,3 +162,19 @@ async def test_opening_a_video_does_not_show_the_countdown() -> None:
     player.video.on_complete(SimpleNamespace(data="true"))  # the string form also counts
     assert player._countdown is not None and player.autoplay_card.visible
     player.cancel_autoplay()
+
+
+async def test_with_autoplay_off_the_end_of_an_episode_does_nothing() -> None:
+    started: list[str] = []
+
+    async def back() -> None: ...
+
+    async def play() -> None:
+        started.append("next")
+
+    player = PlayerView(
+        "Demo: 1. Pilot", URL, back, next_up=NextUp("Demo: 2. Second", play), autoplay_next=False
+    )
+    player._on_complete(cast(Any, _ENDED))
+    await asyncio.sleep(0)
+    assert not player.autoplay_card.visible and started == []
