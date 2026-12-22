@@ -35,6 +35,21 @@ def format_clock(secs: float) -> str:
     return f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
 
 
+def next_episode(info: SeriesInfo, current: Episode) -> Episode | None:
+    """The episode after ``current``: next in its season, else the next season's first.
+
+    Seasons run in order with Specials (season 0) last, and a gap in the numbers is
+    skipped. Nothing follows the last episode.
+    """
+    seasons = sorted(info.season_numbers, key=lambda n: (n == 0, n))
+    order = [e for n in seasons for e in info.episodes_in(n)]
+    ids = [e.id for e in order]
+    if current.id not in ids:
+        return None
+    index = ids.index(current.id) + 1
+    return order[index] if index < len(order) else None
+
+
 def _facts(*parts: str | None) -> list[str]:
     return [p for p in parts if p]
 

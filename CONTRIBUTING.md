@@ -10,4 +10,5 @@ rules for both. Read [CLAUDE.md](CLAUDE.md): it is the source of truth for conve
 5. CI and an automated Claude review run on every PR. A maintainer merges.
 
 Never include real IPTV server addresses or credentials anywhere: code, tests, issues,
-screenshots or logs.
+screenshots or logs. The same goes for provider names, playlists, channel logos and real
+film or TV posters: use made-up names and placeholder artwork.

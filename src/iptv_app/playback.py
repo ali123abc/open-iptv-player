@@ -10,6 +10,7 @@ import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Protocol
 
 from iptv_core.redact import redact
@@ -20,6 +21,14 @@ log = logging.getLogger(__name__)
 class Stream(Protocol):
     async def release(self) -> None:
         """Stop playback and close the connection to the server."""
+
+
+@dataclass(frozen=True)
+class NextUp:
+    """The episode that follows the one playing, and how to start it."""
+
+    title: str
+    play: Callable[[], Awaitable[None]]
 
 
 class OneStream:

@@ -7,11 +7,21 @@ import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 import flet as ft
 import flet_video as fv  # type: ignore[import-untyped]
 
-from iptv_app.playback import friendly_error
+from iptv_app.playback import NextUp, friendly_error
+from iptv_app.player_keys import (
+    SKIP_BACK,
+    SKIP_FORWARD,
+    VOLUME_STEP,
+    Action,
+    action_for_key,
+    skip_target,
+    volume_after,
+)
 from iptv_app.theme import metrics
 from iptv_core.progress import ProgressStore
 
@@ -19,6 +29,7 @@ log = logging.getLogger(__name__)
 
 SUBTITLES_ON = "Hide subtitles"
 SUBTITLES_OFF = "Show subtitles"
+AUTOPLAY_SECONDS = 8  # how long the next episode waits before it starts
 TITLE_WIDTH = 640  # fits beside Back in the narrowest window
 SEEK_POLL_SECS = 0.5  # how often to ask whether the stream is ready to be moved through
 SEEK_READY_TIMEOUT_SECS = 45  # a provider can take a while to open a film
@@ -88,8 +99,11 @@ class PlayerView(ft.Container):
         progress: ProgressStore | None = None,
         key: str | None = None,
         start_at: float = 0.0,
+        next_up: NextUp | None = None,
     ) -> None:
         self.title = title
+        self.next_up = next_up
+        self._countdown: asyncio.Task[None] | None = None
         self._progress = progress if key and not live else None
         self._key = key
         self._start_at = start_at
@@ -136,8 +150,13 @@ class PlayerView(ft.Container):
             bgcolor=ft.Colors.SURFACE_DIM,
         )
         # Live channels rarely carry subtitles, so only movies and episodes get the button.
+        self.live = live
+        self.premute_volume: float | None = None  # level to return to when unmuting
         self.subtitles_on = True
         self.subtitle_buttons = [] if live else [self._subtitle_button() for _ in range(2)]
+        self.next_buttons = [self._next_button() for _ in range(2)] if next_up else []
+        # Skip buttons, one set for each set of controls; a live channel has none.
+        self.skip_buttons = [] if live else [self._skip_buttons() for _ in range(2)]
         self.video = fv.Video(
             playlist=[fv.VideoMedia(url)],
             autoplay=True,
@@ -145,15 +164,16 @@ class PlayerView(ft.Container):
             title="Open IPTV Player",
             controls={
                 fv.VideoControlsMode.NORMAL: _controls(
-                    [back_button, heading(self.guides[0])], live, self.subtitle_buttons[:1]
+                    [back_button, heading(self.guides[0])], live, self._extras(0)
                 ),
                 # Full screen is left with its own button or Esc, and only then Back.
                 fv.VideoControlsMode.FULLSCREEN: _controls(
-                    [heading(self.guides[1])], live, self.subtitle_buttons[1:]
+                    [heading(self.guides[1])], live, self._extras(1)
                 ),
             },
             on_error=self._on_error,
             on_load=self._on_load,
+            on_complete=self._on_complete,
         )
         self.error = ft.Text(text_align=ft.TextAlign.CENTER)
         self.error_card = ft.Container(
@@ -173,13 +193,162 @@ class PlayerView(ft.Container):
             bgcolor=ft.Colors.SURFACE_CONTAINER,
             border_radius=metrics().radius,
         )
+        self.autoplay_text = ft.Text(text_align=ft.TextAlign.CENTER)
+        self.autoplay_card = ft.Container(
+            ft.Column(
+                [
+                    self.autoplay_text,
+                    ft.Row(
+                        [
+                            ft.FilledButton("Play now", on_click=self.play_next),
+                            ft.OutlinedButton("Cancel", on_click=self.cancel_autoplay),
+                        ],
+                        alignment=ft.MainAxisAlignment.CENTER,
+                    ),
+                ],
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                spacing=metrics().gap,
+                tight=True,
+            ),
+            visible=False,
+            width=440,
+            padding=metrics().gap_large,
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
+            border_radius=metrics().radius,
+        )
         super().__init__(
             content=ft.Stack(
-                [self.video, self.error_card], alignment=ft.Alignment.CENTER, expand=True
+                [self.video, self.error_card, self.autoplay_card],
+                alignment=ft.Alignment.CENTER,
+                expand=True,
             ),
             bgcolor=ft.Colors.SHADOW,
             expand=True,
         )
+
+    def _next_button(self) -> ft.IconButton:
+        assert self.next_up is not None
+        return ft.IconButton(
+            ft.Icons.SKIP_NEXT,
+            tooltip=f"Next episode: {self.next_up.title}",
+            on_click=self.play_next,
+            icon_color=ft.Colors.ON_SURFACE,
+        )
+
+    async def play_next(self, _: ft.Event[Any] | None = None) -> None:
+        """Hand over to the next episode; the app releases this stream before it opens."""
+        if self.next_up is None:
+            return
+        self._cancel_countdown()
+        await self.next_up.play()
+
+    def cancel_autoplay(self, _: ft.Event[ft.OutlinedButton] | None = None) -> None:
+        self._cancel_countdown()
+        self.autoplay_card.visible = False
+        with contextlib.suppress(RuntimeError):  # not on screen
+            self.autoplay_card.update()
+
+    def _cancel_countdown(self) -> None:
+        task, self._countdown = self._countdown, None
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+
+    def _on_complete(self, e: ft.Event[fv.Video]) -> None:
+        """The episode ended: offer the next one, and start it unless cancelled.
+
+        media_kit's ``completed`` stream also reports ``false`` each time a video opens, and
+        flet-video forwards every value, so only a true payload means the episode finished.
+        """
+        if str(e.data).lower() != "true":
+            return
+        if self.next_up is None or self._countdown is not None:
+            return
+        self.video.fullscreen = False  # the card sits in the window, not over full screen
+        with contextlib.suppress(RuntimeError):  # not on screen
+            self.video.update()
+        self.autoplay_card.visible = True
+        self._countdown = asyncio.create_task(self._count_down())
+
+    async def _count_down(self) -> None:
+        assert self.next_up is not None
+        for left in range(AUTOPLAY_SECONDS, 0, -1):
+            self.autoplay_text.value = f"Next: {self.next_up.title}\nStarting in {left} s"
+            with contextlib.suppress(RuntimeError):  # not on screen
+                self.autoplay_card.update()
+            await asyncio.sleep(1)
+        self._countdown = None  # so releasing this player doesn't cancel its own hand-over
+        await self.next_up.play()
+
+    def _extras(self, which: int) -> list[ft.Control]:
+        skips = self.skip_buttons[which] if self.skip_buttons else []
+        subtitles = self.subtitle_buttons[which : which + 1]
+        following = self.next_buttons[which : which + 1]
+        return [*skips, *following, *subtitles]
+
+    def _skip_buttons(self) -> list[ft.Control]:
+        def button(icon: ft.IconData, tip: str, action: Action) -> ft.IconButton:
+            async def click(_: ft.Event[ft.IconButton]) -> None:
+                await self.do(action)
+
+            return ft.IconButton(icon, tooltip=tip, on_click=click, icon_color=ft.Colors.ON_SURFACE)
+
+        return [
+            button(ft.Icons.REPLAY_10, f"Back {SKIP_BACK:.0f} seconds", Action.SKIP_BACK),
+            button(ft.Icons.FORWARD_30, f"Forward {SKIP_FORWARD:.0f} seconds", Action.SKIP_FORWARD),
+        ]
+
+    async def handle_key(
+        self, key: str, ctrl: bool = False, alt: bool = False, meta: bool = False
+    ) -> bool:
+        """Run the action for a key press; False if the key means nothing here."""
+        action = action_for_key(key, self.live, ctrl, alt, meta)
+        if action is None:
+            return False
+        await self.do(action)
+        return True
+
+    async def do(self, action: Action) -> None:
+        """One player action, shared by the buttons and the keyboard."""
+        try:
+            if action is Action.PLAY_PAUSE:
+                await self.video.play_or_pause()
+            elif action in (Action.SKIP_BACK, Action.SKIP_FORWARD):
+                delta = SKIP_FORWARD if action is Action.SKIP_FORWARD else -SKIP_BACK
+                position = (await self.video.get_current_position()).in_milliseconds / 1000
+                duration = (await self.video.get_duration()).in_milliseconds / 1000
+                await self.video.seek(ft.Duration(seconds=skip_target(position, duration, delta)))
+            elif action is Action.FULLSCREEN:
+                self.video.fullscreen = not self.video.fullscreen
+            elif action is Action.EXIT_FULLSCREEN:
+                self.video.fullscreen = False
+            elif action is Action.MUTE:
+                self._toggle_mute()
+            elif action is Action.VOLUME_UP:
+                self._set_volume(volume_after(float(self.video.volume), VOLUME_STEP))
+            elif action is Action.VOLUME_DOWN:
+                self._set_volume(volume_after(float(self.video.volume), -VOLUME_STEP))
+            if action in (Action.FULLSCREEN, Action.EXIT_FULLSCREEN):
+                self._refresh()
+        except Exception as exc:  # a key press must never take the app down
+            log.warning("Player action %s failed: %s", action.value, type(exc).__name__)
+
+    def _toggle_mute(self) -> None:
+        if self.premute_volume is None:
+            self.premute_volume = float(self.video.volume) or VOLUME_STEP
+            self._set_volume(0.0, remember=True)
+        else:
+            volume, self.premute_volume = self.premute_volume, None
+            self._set_volume(volume, remember=True)
+
+    def _set_volume(self, volume: float, remember: bool = False) -> None:
+        if not remember:
+            self.premute_volume = None  # moving the volume ends a mute
+        self.video.volume = volume
+        self._refresh()
+
+    def _refresh(self) -> None:
+        with contextlib.suppress(RuntimeError):  # not on screen
+            self.video.update()
 
     def _subtitle_button(self) -> ft.IconButton:
         return ft.IconButton(
@@ -213,6 +382,7 @@ class PlayerView(ft.Container):
 
     async def release(self) -> None:
         """Stop playback and drop the native player so the server connection closes."""
+        self._cancel_countdown()
         for task in (self._saver, self._resumer):
             if task is not None:
                 task.cancel()
