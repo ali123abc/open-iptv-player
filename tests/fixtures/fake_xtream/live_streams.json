@@ -1,0 +1,3 @@
+[{"num": 1, "name": "Demo News One", "stream_type": "live", "stream_id": 101, "stream_icon": "", "epg_channel_id": "demo-news", "category_id": "1", "tv_archive": 0},
+ {"num": 2, "name": "Demo News Two", "stream_type": "live", "stream_id": 102, "stream_icon": "", "epg_channel_id": "", "category_id": "1", "tv_archive": 0},
+ {"num": 3, "name": "Demo Sport One", "stream_type": "live", "stream_id": 103, "stream_icon": "", "epg_channel_id": "demo-sport", "category_id": "2", "tv_archive": 0}]
