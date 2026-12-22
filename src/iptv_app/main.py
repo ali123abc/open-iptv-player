@@ -243,12 +243,14 @@ class App:
             CatalogueFilter.from_settings(self.settings),
             favourites=self.favourites,
             recents=self.recents,
+            progress=self.progress,
         )
         return VodView(
             browser,
             on_open=self.open_title,
             on_category_opened=self.category_remembered(kind),
             start_category=self.settings.last_category.get(kind),
+            on_resume=self.resume_title,
         )
 
     async def _section_changed(self, e: ft.Event[ft.NavigationRail]) -> None:
@@ -285,7 +287,11 @@ class App:
             self._player_guide_task.cancel()
             self._player_guide_task = None
 
-    async def open_title(self, item: Movie | Series) -> None:
+    async def resume_title(self, item: Movie | Series) -> None:
+        """Open a title from Continue watching and carry on where it stopped."""
+        await self.open_title(item, resume=True)
+
+    async def open_title(self, item: Movie | Series, resume: bool = False) -> None:
         if self.client is None:
             return
         view: MovieDetailView | SeriesDetailView
@@ -302,6 +308,9 @@ class App:
         ) -> None:
             if owner is not None:  # also when opened from Search
                 await owner.record_watched(item, episode_note(item, title))
+            key = progress.get("key")
+            if self.progress is not None and isinstance(item, Series) and key:
+                await self.progress.link_series(key, item.series_id)  # for Continue watching
             await self.play(title, url, next_up=next_up, **progress)
 
         if isinstance(item, Movie):
@@ -321,6 +330,8 @@ class App:
         self.detail_view = view
         self.show(view)
         await view.start()
+        if resume:
+            await view.resume()
 
     async def play(
         self,

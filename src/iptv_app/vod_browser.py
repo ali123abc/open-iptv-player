@@ -18,6 +18,7 @@ from iptv_core.cache import Catalogue, Item, SyncProgress
 from iptv_core.favourites import Favourites
 from iptv_core.filters import CatalogueFilter
 from iptv_core.models import Category, Movie, Series
+from iptv_core.progress import Progress, ProgressStore
 from iptv_core.recents import Recents
 from iptv_core.redact import redact
 
@@ -26,6 +27,8 @@ log = logging.getLogger(__name__)
 VodKind = Literal["movie", "series"]
 PAGE_SIZE = 120
 SEARCH_LIMIT = 200
+CONTINUE = "continue"  # pseudo category id, like FAVOURITES and RECENT
+CONTINUE_LIMIT = 40
 NOUN: dict[VodKind, str] = {"movie": "movies", "series": "series"}
 
 
@@ -42,6 +45,8 @@ class VodBrowser:
     has_more: bool = False
     favourites: Favourites | None = None
     recents: Recents | None = None
+    progress: ProgressStore | None = None
+    fractions: dict[int, float] = field(default_factory=dict)  # Continue watching bars
     favourite_ids: set[int] = field(default_factory=set)
     notes: dict[int, str] = field(default_factory=dict)  # Recently watched: episode being watched
     searching: bool = False
@@ -57,6 +62,8 @@ class VodBrowser:
     def sidebar(self) -> list[Category]:
         """The categories to list: Favourites and Recent first (when kept), then the provider's."""
         own: list[Category] = []
+        if self.progress is not None and self.recents is not None:
+            own.append(Category(category_id=CONTINUE, category_name="Continue watching"))
         if self.favourites is not None:
             own.append(Category(category_id=FAVOURITES, category_name="Favourites"))
         if self.recents is not None:
@@ -131,6 +138,11 @@ class VodBrowser:
                 self.items = [i for i in saved if isinstance(i, Movie | Series)]
             self.has_more = False
             return
+        if self.category_id == CONTINUE:
+            if self.progress and self.recents and not self.items:
+                await self._load_continue(self.progress, self.recents)
+            self.has_more = False
+            return
         if self.category_id == RECENT:
             if self.recents and not self.items:
                 self.items = await self.recents.titles(self.kind)
@@ -144,6 +156,16 @@ class VodBrowser:
         page = page[:PAGE_SIZE]
         self._offset += len(page)
         self.items += self._keep(page)
+
+    async def _load_continue(self, progress: ProgressStore, recents: Recents) -> None:
+        """Started, unfinished titles. Only stored entries are read; no catalogue is loaded."""
+        entries = await progress.recent(limit=400)
+        links = await progress.series_of([e.key for e in entries if e.key.startswith("episode:")])
+        titles = await recents.titles(self.kind)
+        found = continue_watching(self.kind, entries, links, titles)[:CONTINUE_LIMIT]
+        self.items = [item for item, _ in found]
+        self.fractions = {_id(item): p.fraction for item, p in found}
+        self.notes = await recents.notes(self.kind)
 
     async def search(self, text: str) -> None:
         """Replace the list with matches; empty text goes back to the category."""
@@ -171,6 +193,36 @@ class VodBrowser:
             for i in items
             if isinstance(i, Movie | Series) and self.language.title_allowed(i.name)
         ]
+
+
+def continue_watching(
+    kind: VodKind,
+    entries: Sequence[Progress],
+    links: dict[str, int],
+    titles: Sequence[Movie | Series],
+) -> list[tuple[Movie | Series, Progress]]:
+    """Pair stored progress with the titles seen recently; most recent first.
+
+    Movies match by id. An episode counts for its series (once, by its latest entry), and
+    only when its series link is known. Entries whose title is no longer in Recently
+    watched are left out: there is nothing to open for them.
+    """
+    by_id = {_id(t): t for t in titles if isinstance(t, Movie if kind == "movie" else Series)}
+    found: list[tuple[Movie | Series, Progress]] = []
+    seen: set[int] = set()
+    for entry in sorted(entries, key=lambda e: e.updated_at, reverse=True):
+        prefix, _, raw = entry.key.partition(":")
+        if kind == "movie" and prefix == "movie" and raw.isdigit():
+            title_id = int(raw)
+        elif kind == "series" and prefix == "episode" and entry.key in links:
+            title_id = links[entry.key]
+        else:
+            continue
+        title = by_id.get(title_id)
+        if title is not None and title_id not in seen:
+            seen.add(title_id)
+            found.append((title, entry))
+    return found
 
 
 def _id(item: Movie | Series) -> int:

@@ -241,6 +241,10 @@ class MovieDetailView(_DetailView):
             self.play_button.update()
             self.start_over_button.update()
 
+    async def resume(self) -> None:
+        """Play from the saved position (from the start if none is saved)."""
+        await self.play()
+
     async def play(self, from_start: bool = False) -> None:
         title, url = self.detail.movie.name, self.detail.url()
         if self.store is None:
@@ -312,6 +316,18 @@ class SeriesDetailView(_DetailView):
         self.saved = {p.key: p for p in await self.store.recent(limit=400) if p.key in keys}
         self._show_episodes()
         self._redraw()
+
+    async def resume(self) -> None:
+        """Play the episode that was watched last, from where it stopped."""
+        info = self.detail.info
+        if self.store is None or info is None:
+            return
+        episodes = {episode_key(e.id): e for n in info.season_numbers for e in info.episodes_in(n)}
+        for saved in await self.store.recent(limit=400):  # newest first
+            if saved.key in episodes:
+                self.saved[saved.key] = saved
+                await self._play_episode(episodes[saved.key])
+                return
 
     def _show_episodes(self) -> None:
         self.episodes.controls = [self._row(e) for e in self.detail.episodes]
