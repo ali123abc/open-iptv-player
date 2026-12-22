@@ -20,7 +20,12 @@ TRACK = ft.Colors.with_opacity(0.3, ft.Colors.ON_SURFACE)
 
 
 def _controls(top: list[ft.Control], live: bool) -> fv.MaterialDesktopVideoControls:
-    """The player's own bars in theme colours. They hide while the mouse is still."""
+    """The player's own bars in theme colours. They hide while the mouse is still.
+
+    Backgrounds on these bars are opaque, and the page gets no per-tick position events:
+    in full screen on an older Mac, translucent layers over the video and a busy event
+    channel made the picture flash and lag whenever the bars faded in.
+    """
     bottom: list[ft.Control | fv.VideoBarItem] = [
         fv.VideoPlayOrPauseButton(),
         fv.VideoVolumeButton(),
@@ -67,7 +72,6 @@ class PlayerView(ft.Container):
     ) -> None:
         self.title = title
         self._started = time.monotonic()
-        self._first_frame_logged = False
 
         async def back(_: ft.Event[ft.IconButton] | ft.Event[ft.FilledButton]) -> None:
             await on_back()
@@ -81,7 +85,7 @@ class PlayerView(ft.Container):
             )
             return ft.Container(
                 ft.Column([name, guide], spacing=0, tight=True),
-                bgcolor=ft.Colors.with_opacity(0.75, ft.Colors.SURFACE_DIM),
+                bgcolor=ft.Colors.SURFACE_DIM,
                 border_radius=metrics().radius,
                 padding=ft.Padding.symmetric(
                     horizontal=metrics().gap, vertical=metrics().gap_small
@@ -105,7 +109,7 @@ class PlayerView(ft.Container):
             tooltip="Back",
             on_click=back,
             icon_color=ft.Colors.ON_SURFACE,  # these bars sit outside the page's icon theme
-            bgcolor=ft.Colors.with_opacity(0.75, ft.Colors.SURFACE_DIM),
+            bgcolor=ft.Colors.SURFACE_DIM,
         )
         self.video = fv.Video(
             playlist=[fv.VideoMedia(url)],
@@ -121,7 +125,6 @@ class PlayerView(ft.Container):
             },
             on_error=self._on_error,
             on_load=self._on_load,
-            on_position_change=self._on_position,
         )
         self.error = ft.Text(text_align=ft.TextAlign.CENTER)
         self.error_card = ft.Container(
@@ -174,8 +177,3 @@ class PlayerView(ft.Container):
 
     def _on_load(self, _: ft.Event[fv.Video]) -> None:
         log.info("Player ready after %.2fs", time.monotonic() - self._started)
-
-    def _on_position(self, _: ft.Event[fv.Video]) -> None:
-        if not self._first_frame_logged:
-            self._first_frame_logged = True
-            log.info("Channel playing after %.2fs", time.monotonic() - self._started)
