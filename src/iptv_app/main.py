@@ -179,6 +179,7 @@ class App:
             kind,
             CatalogueFilter.from_settings(self.settings),
             favourites=self.favourites,
+            recents=self.recents,
         )
         return VodView(
             browser,
@@ -225,13 +226,24 @@ class App:
         if self.client is None:
             return
         view: MovieDetailView | SeriesDetailView
-        if isinstance(item, Movie):
-            view = MovieDetailView(MovieDetail(self.client, item), self.play, self.back_to_home)
-        else:
-            view = SeriesDetailView(SeriesDetail(self.client, item), self.play, self.back_to_home)
         section = self.section.content
-        if isinstance(section, VodView) and section.browser.favourites is not None:
-            browser = section.browser
+        browser = section.browser if isinstance(section, VodView) else None
+        kind: VodKind = "movie" if isinstance(item, Movie) else "series"
+        owner = next(
+            (s.browser for s in self.sections if isinstance(s, VodView) and s.browser.kind == kind),
+            None,
+        )
+
+        async def play(title: str, url: str) -> None:
+            if owner is not None:  # also when opened from Search
+                await owner.record_watched(item)
+            await self.play(title, url)
+
+        if isinstance(item, Movie):
+            view = MovieDetailView(MovieDetail(self.client, item), play, self.back_to_home)
+        else:
+            view = SeriesDetailView(SeriesDetail(self.client, item), play, self.back_to_home)
+        if browser is not None and browser.favourites is not None:
 
             async def star() -> bool:
                 return await browser.toggle_favourite(item)

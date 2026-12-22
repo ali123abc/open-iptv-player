@@ -7,7 +7,7 @@ import pytest
 
 from iptv_core import recents as recents_module
 from iptv_core.favourites import Favourites
-from iptv_core.models import LiveChannel
+from iptv_core.models import LiveChannel, Movie, Series
 from iptv_core.recents import Recents
 
 
@@ -70,3 +70,21 @@ async def test_unreadable_row_is_skipped(recents: Recents) -> None:
 
 def test_issue_limit_is_thirty() -> None:
     assert recents_module.KEEP == 30
+
+
+async def test_movies_and_series_are_kept_apart_newest_first(recents: Recents) -> None:
+    for n in (1, 2, 3, 4):
+        await recents.record_title(Movie(stream_id=n, name=f"Demo Movie {n}"))
+    await recents.record_title(Series(series_id=1, name="Demo Show"))
+    await recents.record_title(Movie(stream_id=2, name="Demo Movie 2"))
+    assert [m.stream_id for m in await recents.titles("movie")] == [2, 4, 3]  # keep=3
+    shows = await recents.titles("series")
+    assert [s.name for s in shows] == ["Demo Show"]
+    assert [c.stream_id for c in await recents.channels()] == []
+
+
+async def test_unreadable_title_is_skipped(recents: Recents) -> None:
+    await recents.record_title(Movie(stream_id=1, name="Demo Movie 1"))
+    with recents._lock, recents._db:
+        recents._db.execute("INSERT INTO recent_vod VALUES ('movie', 9, '{bad', 9e9)")
+    assert [m.stream_id for m in await recents.titles("movie")] == [1]

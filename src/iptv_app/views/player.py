@@ -15,11 +15,15 @@ from iptv_app.theme import metrics
 
 log = logging.getLogger(__name__)
 
+SUBTITLES_ON = "Hide subtitles"
+SUBTITLES_OFF = "Show subtitles"
 TITLE_WIDTH = 640  # fits beside Back in the narrowest window
 TRACK = ft.Colors.with_opacity(0.3, ft.Colors.ON_SURFACE)
 
 
-def _controls(top: list[ft.Control], live: bool) -> fv.MaterialDesktopVideoControls:
+def _controls(
+    top: list[ft.Control], live: bool, extra: list[ft.Control] | None = None
+) -> fv.MaterialDesktopVideoControls:
     """The player's own bars in theme colours. They hide while the mouse is still.
 
     Backgrounds on these bars are opaque, and the page gets no per-tick position events:
@@ -30,6 +34,7 @@ def _controls(top: list[ft.Control], live: bool) -> fv.MaterialDesktopVideoContr
         fv.VideoPlayOrPauseButton(),
         fv.VideoVolumeButton(),
         fv.VideoSpacer(),
+        *(extra or []),
         fv.VideoFullscreenButton(),
     ]
     # A live channel can't be moved through, so it gets a badge in place of a position.
@@ -111,6 +116,9 @@ class PlayerView(ft.Container):
             icon_color=ft.Colors.ON_SURFACE,  # these bars sit outside the page's icon theme
             bgcolor=ft.Colors.SURFACE_DIM,
         )
+        # Live channels rarely carry subtitles, so only movies and episodes get the button.
+        self.subtitles_on = True
+        self.subtitle_buttons = [] if live else [self._subtitle_button() for _ in range(2)]
         self.video = fv.Video(
             playlist=[fv.VideoMedia(url)],
             autoplay=True,
@@ -118,10 +126,12 @@ class PlayerView(ft.Container):
             title="Open IPTV Player",
             controls={
                 fv.VideoControlsMode.NORMAL: _controls(
-                    [back_button, heading(self.guides[0])], live
+                    [back_button, heading(self.guides[0])], live, self.subtitle_buttons[:1]
                 ),
                 # Full screen is left with its own button or Esc, and only then Back.
-                fv.VideoControlsMode.FULLSCREEN: _controls([heading(self.guides[1])], live),
+                fv.VideoControlsMode.FULLSCREEN: _controls(
+                    [heading(self.guides[1])], live, self.subtitle_buttons[1:]
+                ),
             },
             on_error=self._on_error,
             on_load=self._on_load,
@@ -151,6 +161,28 @@ class PlayerView(ft.Container):
             bgcolor=ft.Colors.SHADOW,
             expand=True,
         )
+
+    def _subtitle_button(self) -> ft.IconButton:
+        return ft.IconButton(
+            ft.Icons.SUBTITLES,
+            tooltip=SUBTITLES_ON,
+            on_click=self.toggle_subtitles,
+            icon_color=ft.Colors.ON_SURFACE,
+        )
+
+    async def toggle_subtitles(self, _: ft.Event[ft.IconButton] | None = None) -> None:
+        """Show or hide subtitles; the picture and sound carry on."""
+        self.subtitles_on = not self.subtitles_on
+        self.video.subtitle_track = (
+            fv.VideoSubtitleTrack.auto() if self.subtitles_on else fv.VideoSubtitleTrack.none()
+        )
+        for button in self.subtitle_buttons:
+            button.icon = ft.Icons.SUBTITLES if self.subtitles_on else ft.Icons.SUBTITLES_OFF
+            button.tooltip = SUBTITLES_ON if self.subtitles_on else SUBTITLES_OFF
+            with contextlib.suppress(RuntimeError):  # not on screen
+                button.update()
+        with contextlib.suppress(RuntimeError):
+            self.video.update()
 
     def show_guide(self, line: str) -> None:
         """Now and next under the title; an empty line hides it."""
