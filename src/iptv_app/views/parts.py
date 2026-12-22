@@ -18,7 +18,7 @@ Handler = Callable[[Any], Awaitable[None]]
 
 
 def side_rail(on_change: Handler) -> ft.NavigationRail:
-    """The four sections, with the open one filled in the accent colour."""
+    """The sections, with the open one filled in the accent colour."""
 
     def item(icon: ft.IconData, label: str) -> ft.NavigationRailDestination:
         return ft.NavigationRailDestination(
@@ -40,6 +40,7 @@ def side_rail(on_change: Handler) -> ft.NavigationRail:
             item(ft.Icons.MOVIE_OUTLINED, "Movies"),
             item(ft.Icons.TV, "Series"),
             item(ft.Icons.SEARCH, "Search"),
+            item(ft.Icons.SETTINGS_OUTLINED, "Settings"),
         ],
         on_change=on_change,
     )

@@ -112,6 +112,12 @@ class LiveView(ft.Container):
 
     # ---- Lifecycle ------------------------------------------------------------------
 
+    def close(self) -> None:
+        """Stop background work when this view is replaced, e.g. by a theme change."""
+        for task in (self._guide_task, self._search_task):
+            if task:
+                task.cancel()
+
     async def start(self) -> None:
         await self.browser.load_categories()
         if not self.browser.categories:
