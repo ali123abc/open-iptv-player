@@ -7,12 +7,13 @@ from collections.abc import Awaitable, Callable
 
 import flet as ft
 
-from iptv_app.detail import MovieDetail, SeriesDetail, format_clock, format_duration
+from iptv_app.detail import MovieDetail, SeriesDetail, format_clock, format_duration, next_episode
+from iptv_app.playback import NextUp
 from iptv_app.theme import metrics
 from iptv_core.models import Episode
 from iptv_core.progress import Progress, ProgressStore, episode_key, movie_key
 
-# (title, url), plus key= and start= when watch progress is kept for the item
+# (title, url), plus key=, start= and next_up= when they apply
 Play = Callable[..., Awaitable[None]]
 Back = Callable[[], Awaitable[None]]
 Star = Callable[[], Awaitable[bool]]  # toggles; returns whether it is a favourite now
@@ -322,12 +323,7 @@ class SeriesDetailView(_DetailView):
         saved = self.saved.get(key)
 
         async def play(_: ft.Event[ft.ListTile], from_start: bool = False) -> None:
-            title, url = d.episode_title(episode), d.url(episode)
-            if self.store is None:
-                await self.on_play(title, url)
-                return
-            start = 0.0 if from_start or saved is None else saved.position
-            await self.on_play(title, url, key=key, start=start)
+            await self._play_episode(episode, from_start)
 
         async def start_over(_: ft.Event[ft.IconButton]) -> None:
             await play(_, from_start=True)
@@ -354,6 +350,25 @@ class SeriesDetailView(_DetailView):
             ),
             on_click=play,
         )
+
+    async def _play_episode(self, episode: Episode, from_start: bool = False) -> None:
+        d = self.detail
+        following = next_episode(d.info, episode) if d.info is not None else None
+        next_up = None
+        if following is not None:
+
+            async def play_next() -> None:
+                await self._play_episode(following, from_start=True)
+
+            next_up = NextUp(d.episode_title(following), play_next)
+        title, url = d.episode_title(episode), d.url(episode)
+        if self.store is None:
+            await self.on_play(title, url, next_up=next_up)
+            return
+        key = episode_key(episode.id)
+        saved = self.saved.get(key)
+        start = 0.0 if from_start or saved is None else saved.position
+        await self.on_play(title, url, next_up=next_up, key=key, start=start)
 
     async def _season_chosen(self, _: ft.Event[ft.Dropdown]) -> None:
         if self.seasons.value is not None:

@@ -15,7 +15,7 @@ from iptv_app.detail import MovieDetail, SeriesDetail
 from iptv_app.global_search import GlobalSearch
 from iptv_app.guide_service import Guide, show_now_next
 from iptv_app.live_browser import LiveBrowser
-from iptv_app.playback import OneStream
+from iptv_app.playback import NextUp, OneStream
 from iptv_app.theme import THEMES, apply_theme, find_theme
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
 from iptv_app.views.live import LiveView
@@ -282,10 +282,12 @@ class App:
             None,
         )
 
-        async def play(title: str, url: str, **progress: Any) -> None:
+        async def play(
+            title: str, url: str, next_up: NextUp | None = None, **progress: Any
+        ) -> None:
             if owner is not None:  # also when opened from Search
                 await owner.record_watched(item)
-            await self.play(title, url, **progress)
+            await self.play(title, url, next_up=next_up, **progress)
 
         if isinstance(item, Movie):
             view = MovieDetailView(
@@ -306,7 +308,13 @@ class App:
         await view.start()
 
     async def play(
-        self, title: str, url: str, live: bool = False, key: str | None = None, start: float = 0.0
+        self,
+        title: str,
+        url: str,
+        live: bool = False,
+        key: str | None = None,
+        start: float = 0.0,
+        next_up: NextUp | None = None,
     ) -> None:
         self._stop_player_guide()  # a line still on its way belongs to the old stream
 
@@ -320,6 +328,7 @@ class App:
                 progress=self.progress if key else None,
                 key=key,
                 start_at=start,
+                next_up=next_up,
             )
             self.show(player)
             return player
