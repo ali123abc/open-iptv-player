@@ -61,6 +61,15 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv sync --locked
+      - name: Use the newest Xcode (macOS)
+        if: matrix.target == 'macos'
+        # A Flutter plugin (connectivity_plus) needs the macOS 26 SDK; the Intel runner's
+        # default Xcode is older, so pick the newest one that is installed.
+        run: |
+          ls -d /Applications/Xcode_*.app || true
+          newest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$newest/Contents/Developer"
+          xcodebuild -version
       - name: flet build
         run: uv run flet build ${{ matrix.target }} --yes
       - name: Smoke test (packaged app starts and stays up)
