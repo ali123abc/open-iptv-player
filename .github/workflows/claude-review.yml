@@ -56,7 +56,7 @@ jobs:
           plugin_marketplaces: "https://github.com/anthropics/claude-plugins-official.git"
           plugins: "code-review@claude-plugins-official"
           prompt: "/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}"
-          claude_args: '--allowedTools "mcp__github_inline_comment__create_inline_comment"'
+          claude_args: '--model claude-sonnet-5-5 --max-turns 30 --allowedTools "mcp__github_inline_comment__create_inline_comment"'
 
   # Turns on GitHub auto-merge (squash) when every rule below holds. GitHub then merges
   # once the required checks pass. Anything else waits for Ali.
