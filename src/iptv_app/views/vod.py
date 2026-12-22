@@ -21,7 +21,7 @@ from iptv_app.views.parts import (
     sync_progress_text,
     try_again_button,
 )
-from iptv_app.vod_browser import NOUN, VodBrowser
+from iptv_app.vod_browser import CONTINUE, NOUN, VodBrowser
 from iptv_core.cache import SyncProgress
 from iptv_core.models import Movie, Series
 
@@ -30,7 +30,12 @@ TILE_WIDTH = 204  # at most; the grid fits as many as it can
 TILE_RATIO = 0.6  # width / height: a 2:3 poster, its title and the padding
 
 NOTHING_YET = "Nothing watched yet. Play a title and it will show here."
-OWN_ICONS = {FAVOURITES: ft.Icons.STAR, RECENT: ft.Icons.HISTORY}
+NOTHING_STARTED = "Nothing to continue. Start a title and stop part way to see it here."
+OWN_ICONS = {
+    CONTINUE: ft.Icons.PLAY_CIRCLE_OUTLINE,
+    FAVOURITES: ft.Icons.STAR,
+    RECENT: ft.Icons.HISTORY,
+}
 
 
 def _poster(item: Movie | Series) -> ft.Control:
@@ -71,9 +76,11 @@ class VodView(ft.Container):
         on_open: Callable[[Movie | Series], Awaitable[None]],
         on_category_opened: Callable[[str], Awaitable[None]],
         start_category: str | None = None,
+        on_resume: Callable[[Movie | Series], Awaitable[None]] | None = None,
     ) -> None:
         self.browser = browser
         self.on_open = on_open
+        self.on_resume = on_resume or on_open
         self.on_category_opened = on_category_opened
         self.start_category = start_category
         self.noun = NOUN[browser.kind]
@@ -235,21 +242,38 @@ class VodView(ft.Container):
             self.message.value = empty
         elif self.browser.category_id == RECENT and not self.browser.items:
             self.message.value = NOTHING_YET
-        elif self.message.value in (none, empty, NOTHING_YET):
+        elif self.browser.category_id == CONTINUE and not self.browser.items:
+            self.message.value = NOTHING_STARTED
+        elif self.message.value in (none, empty, NOTHING_YET, NOTHING_STARTED):
             self.message.value = ""
 
     async def favourites_changed(self) -> None:
-        """Redraw an open Favourites list after a star changed on a detail page."""
-        if self.browser.category_id == FAVOURITES and not self.browser.searching:
-            await self._open(FAVOURITES)
+        """Redraw an open Favourites or Continue watching list after the detail page changed it."""
+        shown = self.browser.category_id
+        if shown in (FAVOURITES, CONTINUE) and not self.browser.searching:
+            await self._open(shown)  # also Continue watching, after something was played
             self._redraw()
 
     def _tile(self, item: Movie | Series) -> ft.Control:
-        async def open_item(_: ft.Event[ft.Container]) -> None:
-            await self.on_open(item)
+        continuing = self.browser.category_id == CONTINUE and not self.browser.searching
 
-        lines: list[ft.Control] = [
-            _poster(item),
+        async def open_item(_: ft.Event[ft.Container]) -> None:
+            await (self.on_resume if continuing else self.on_open)(item)
+
+        lines: list[ft.Control] = [_poster(item)]
+        if continuing:
+            fraction = self.browser.fractions.get(
+                item.series_id if isinstance(item, Series) else item.stream_id
+            )
+            if fraction is not None:
+                lines.append(
+                    ft.ProgressBar(
+                        value=fraction,
+                        color=ft.Colors.PRIMARY,
+                        bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+                    )
+                )
+        lines += [
             ft.Text(
                 item.name,
                 theme_style=ft.TextThemeStyle.TITLE_SMALL,
@@ -258,7 +282,7 @@ class VodView(ft.Container):
             ),
         ]
         note = self.browser.notes.get(item.series_id if isinstance(item, Series) else 0)
-        if note and self.browser.category_id == RECENT:
+        if note and self.browser.category_id in (RECENT, CONTINUE):
             lines.append(
                 ft.Text(
                     note,
