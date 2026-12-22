@@ -226,6 +226,59 @@ class PlayerView(ft.Container):
             expand=True,
         )
 
+    def _next_button(self) -> ft.IconButton:
+        assert self.next_up is not None
+        return ft.IconButton(
+            ft.Icons.SKIP_NEXT,
+            tooltip=f"Next episode: {self.next_up.title}",
+            on_click=self.play_next,
+            icon_color=ft.Colors.ON_SURFACE,
+        )
+
+    async def play_next(self, _: ft.Event[Any] | None = None) -> None:
+        """Hand over to the next episode; the app releases this stream before it opens."""
+        if self.next_up is None:
+            return
+        self._cancel_countdown()
+        await self.next_up.play()
+
+    def cancel_autoplay(self, _: ft.Event[ft.OutlinedButton] | None = None) -> None:
+        self._cancel_countdown()
+        self.autoplay_card.visible = False
+        with contextlib.suppress(RuntimeError):  # not on screen
+            self.autoplay_card.update()
+
+    def _cancel_countdown(self) -> None:
+        task, self._countdown = self._countdown, None
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+
+    def _on_complete(self, e: ft.Event[fv.Video]) -> None:
+        """The episode ended: offer the next one, and start it unless cancelled.
+
+        media_kit's ``completed`` stream also reports ``false`` each time a video opens, and
+        flet-video forwards every value, so only a true payload means the episode finished.
+        """
+        if str(e.data).lower() != "true":
+            return
+        if self.next_up is None or self._countdown is not None:
+            return
+        self.video.fullscreen = False  # the card sits in the window, not over full screen
+        with contextlib.suppress(RuntimeError):  # not on screen
+            self.video.update()
+        self.autoplay_card.visible = True
+        self._countdown = asyncio.create_task(self._count_down())
+
+    async def _count_down(self) -> None:
+        assert self.next_up is not None
+        for left in range(AUTOPLAY_SECONDS, 0, -1):
+            self.autoplay_text.value = f"Next: {self.next_up.title}\nStarting in {left} s"
+            with contextlib.suppress(RuntimeError):  # not on screen
+                self.autoplay_card.update()
+            await asyncio.sleep(1)
+        self._countdown = None  # so releasing this player doesn't cancel its own hand-over
+        await self.next_up.play()
+
     def _extras(self, which: int) -> list[ft.Control]:
         skips = self.skip_buttons[which] if self.skip_buttons else []
         subtitles = self.subtitle_buttons[which : which + 1]
@@ -296,59 +349,6 @@ class PlayerView(ft.Container):
     def _refresh(self) -> None:
         with contextlib.suppress(RuntimeError):  # not on screen
             self.video.update()
-
-    def _next_button(self) -> ft.IconButton:
-        assert self.next_up is not None
-        return ft.IconButton(
-            ft.Icons.SKIP_NEXT,
-            tooltip=f"Next episode: {self.next_up.title}",
-            on_click=self.play_next,
-            icon_color=ft.Colors.ON_SURFACE,
-        )
-
-    async def play_next(self, _: ft.Event[Any] | None = None) -> None:
-        """Hand over to the next episode; the app releases this stream before it opens."""
-        if self.next_up is None:
-            return
-        self._cancel_countdown()
-        await self.next_up.play()
-
-    def cancel_autoplay(self, _: ft.Event[ft.OutlinedButton] | None = None) -> None:
-        self._cancel_countdown()
-        self.autoplay_card.visible = False
-        with contextlib.suppress(RuntimeError):  # not on screen
-            self.autoplay_card.update()
-
-    def _cancel_countdown(self) -> None:
-        task, self._countdown = self._countdown, None
-        if task is not None and task is not asyncio.current_task():
-            task.cancel()
-
-    def _on_complete(self, e: ft.Event[fv.Video]) -> None:
-        """The episode ended: offer the next one, and start it unless cancelled.
-
-        media_kit's ``completed`` stream also reports ``false`` each time a video opens, and
-        flet-video forwards every value, so only a true payload means the episode finished.
-        """
-        if str(e.data).lower() != "true":
-            return
-        if self.next_up is None or self._countdown is not None:
-            return
-        self.video.fullscreen = False  # the card sits in the window, not over full screen
-        with contextlib.suppress(RuntimeError):  # not on screen
-            self.video.update()
-        self.autoplay_card.visible = True
-        self._countdown = asyncio.create_task(self._count_down())
-
-    async def _count_down(self) -> None:
-        assert self.next_up is not None
-        for left in range(AUTOPLAY_SECONDS, 0, -1):
-            self.autoplay_text.value = f"Next: {self.next_up.title}\nStarting in {left} s"
-            with contextlib.suppress(RuntimeError):  # not on screen
-                self.autoplay_card.update()
-            await asyncio.sleep(1)
-        self._countdown = None  # so releasing this player doesn't cancel its own hand-over
-        await self.next_up.play()
 
     def _subtitle_button(self) -> ft.IconButton:
         return ft.IconButton(
