@@ -51,3 +51,28 @@ jobs:
         run: uv run mypy
       - name: Test
         run: uv run pytest -q
+
+  # Browser journeys against the fake Xtream server (docs/e2e.md). A separate job so it never
+  # slows the required check; Ali decides whether to make it required.
+  e2e:
+    name: e2e journeys
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Install Chromium
+        run: uv run playwright install --with-deps chromium
+      - name: Journeys
+        run: uv run pytest tests/e2e/journeys -m e2e -q
+      - name: Keep screenshots and traces of a failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failure
+          path: e2e-artifacts/
+          if-no-files-found: ignore
