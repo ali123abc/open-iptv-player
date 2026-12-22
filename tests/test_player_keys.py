@@ -122,3 +122,22 @@ async def test_skip_button_seeks(monkeypatch: pytest.MonkeyPatch) -> None:
     player, calls = _player(monkeypatch)
     await player.skip_buttons[0][0].on_click(None)  # type: ignore[misc]
     assert calls == [90.0]
+
+
+async def test_forward_button_seeks_and_a_failing_player_is_survived(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    player, calls = _player(monkeypatch)
+    await player.skip_buttons[0][1].on_click(None)  # type: ignore[misc]  # Flet's handler type
+    assert calls == [105.0]  # 100 + 30, kept to the 105 s end
+
+    async def broken(self: fv.Video, to: ft.Duration) -> None:
+        raise RuntimeError("player gone")
+
+    monkeypatch.setattr(fv.Video, "seek", broken)
+    assert await player.handle_key("Arrow Left")  # logged, not raised
+
+
+def test_space_alias_and_alt_are_handled() -> None:
+    assert action_for_key("Space", live=False) is Action.PLAY_PAUSE
+    assert action_for_key("F", live=False, alt=True) is None
