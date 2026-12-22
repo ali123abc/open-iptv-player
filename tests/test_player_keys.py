@@ -1,0 +1,143 @@
+"""Keyboard shortcuts and skip maths for the player."""
+
+from __future__ import annotations
+
+import flet as ft
+import flet_video as fv  # type: ignore[import-untyped]
+import pytest
+
+from iptv_app.player_keys import Action, action_for_key, skip_target, volume_after
+from iptv_app.views.player import PlayerView
+
+URL = "http://xtream.example.invalid/movie/demo_user/demo_pass/1.mkv"
+
+
+@pytest.mark.parametrize(
+    ("key", "action"),
+    [
+        (" ", Action.PLAY_PAUSE),
+        ("F", Action.FULLSCREEN),
+        ("f", Action.FULLSCREEN),
+        ("Escape", Action.EXIT_FULLSCREEN),
+        ("M", Action.MUTE),
+        ("Arrow Left", Action.SKIP_BACK),
+        ("Arrow Right", Action.SKIP_FORWARD),
+        ("Arrow Up", Action.VOLUME_UP),
+        ("Arrow Down", Action.VOLUME_DOWN),
+        ("X", None),
+    ],
+)
+def test_keys_map_to_actions(key: str, action: Action | None) -> None:
+    assert action_for_key(key, live=False) is action
+
+
+def test_live_tv_cannot_skip_and_modifiers_are_ignored() -> None:
+    assert action_for_key("Arrow Left", live=True) is None
+    assert action_for_key("Arrow Right", live=True) is None
+    assert action_for_key("Arrow Up", live=True) is Action.VOLUME_UP
+    assert action_for_key("F", live=False, meta=True) is None  # Cmd+F is not ours
+    assert action_for_key("M", live=False, ctrl=True) is None
+
+
+def test_skip_stays_inside_the_file() -> None:
+    assert skip_target(100, 600, 30) == 130
+    assert skip_target(5, 600, -10) == 0
+    assert skip_target(590, 600, 30) == 600
+    assert skip_target(10, 0, 30) == 40  # length not known yet
+
+
+def test_volume_is_clamped() -> None:
+    assert volume_after(95, 10) == 100
+    assert volume_after(5, -10) == 0
+
+
+def _player(monkeypatch: pytest.MonkeyPatch, live: bool = False) -> tuple[PlayerView, list[object]]:
+    calls: list[object] = []
+
+    async def position(self: fv.Video) -> ft.Duration:
+        return ft.Duration(seconds=100)
+
+    async def duration(self: fv.Video) -> ft.Duration:
+        return ft.Duration(seconds=105)
+
+    async def seek(self: fv.Video, to: ft.Duration) -> None:
+        calls.append(to.in_milliseconds / 1000)
+
+    async def toggle(self: fv.Video) -> None:
+        calls.append("toggle")
+
+    monkeypatch.setattr(fv.Video, "get_current_position", position)
+    monkeypatch.setattr(fv.Video, "get_duration", duration)
+    monkeypatch.setattr(fv.Video, "seek", seek)
+    monkeypatch.setattr(fv.Video, "play_or_pause", toggle)
+
+    async def back() -> None: ...
+
+    return PlayerView("Demo Film", URL, back, live=live), calls
+
+
+async def test_keys_drive_the_player(monkeypatch: pytest.MonkeyPatch) -> None:
+    player, calls = _player(monkeypatch)
+    assert await player.handle_key(" ")
+    assert await player.handle_key("Arrow Left")
+    assert await player.handle_key("Arrow Right")  # 100 + 30 clamps to the 105 s end
+    assert calls == ["toggle", 90.0, 105.0]
+    assert await player.handle_key("F") and player.video.fullscreen
+    assert await player.handle_key("Escape") and not player.video.fullscreen
+    assert not await player.handle_key("Q")
+
+
+async def test_mute_returns_to_the_old_volume(monkeypatch: pytest.MonkeyPatch) -> None:
+    player, _ = _player(monkeypatch)
+    player.video.volume = 60
+    await player.handle_key("M")
+    assert player.video.volume == 0
+    await player.handle_key("M")
+    assert player.video.volume == 60
+    await player.handle_key("Arrow Down")
+    assert player.video.volume == 50
+    await player.handle_key("Arrow Up")
+    assert player.video.volume == 60
+
+
+async def test_live_has_no_skip_buttons_or_skip_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    live, calls = _player(monkeypatch, live=True)
+    assert live.skip_buttons == []
+    assert not await live.handle_key("Arrow Right") and calls == []
+
+
+def test_skip_buttons_sit_in_both_sets_of_controls(monkeypatch: pytest.MonkeyPatch) -> None:
+    player, _ = _player(monkeypatch)
+    for mode, buttons in zip(
+        (fv.VideoControlsMode.NORMAL, fv.VideoControlsMode.FULLSCREEN),
+        player.skip_buttons,
+        strict=True,
+    ):
+        bar = player.video.controls[mode].bottom_button_bar
+        assert all(b in bar for b in buttons)
+        assert [b.tooltip for b in buttons] == ["Back 10 seconds", "Forward 30 seconds"]
+
+
+async def test_skip_button_seeks(monkeypatch: pytest.MonkeyPatch) -> None:
+    player, calls = _player(monkeypatch)
+    await player.skip_buttons[0][0].on_click(None)  # type: ignore[misc]
+    assert calls == [90.0]
+
+
+async def test_forward_button_seeks_and_a_failing_player_is_survived(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    player, calls = _player(monkeypatch)
+    await player.skip_buttons[0][1].on_click(None)  # type: ignore[misc]  # Flet's handler type
+    assert calls == [105.0]  # 100 + 30, kept to the 105 s end
+
+    async def broken(self: fv.Video, to: ft.Duration) -> None:
+        raise RuntimeError("player gone")
+
+    monkeypatch.setattr(fv.Video, "seek", broken)
+    assert await player.handle_key("Arrow Left")  # logged, not raised
+
+
+def test_space_alias_and_alt_are_handled() -> None:
+    assert action_for_key("Space", live=False) is Action.PLAY_PAUSE
+    assert action_for_key("F", live=False, alt=True) is None

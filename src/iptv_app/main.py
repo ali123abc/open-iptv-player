@@ -357,6 +357,13 @@ async def main(page: ft.Page) -> None:
         # Free the line's only connection even if the process lingers after the window.
         await app.close_account()
 
+    async def on_key(e: ft.KeyboardEvent) -> None:
+        # The player has no text fields, so keys only matter while it is showing.
+        player = app.streams.current
+        if isinstance(player, PlayerView):
+            await player.handle_key(e.key, e.ctrl, e.alt, e.meta)
+
+    page.on_keyboard_event = on_key
     page.on_close = on_close
     page.on_disconnect = on_close
     await app.start()
