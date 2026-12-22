@@ -70,7 +70,7 @@ async def test_a_theme_change_saves_applies_and_rebuilds(
     assert app.settings.theme == "signal"
     assert load_settings(app.settings_path).theme == "signal"  # type: ignore[attr-defined]
     assert seen["applied"] == ["signal"]
-    assert seen["selected"] == 4 and seen["started"] == 1 and seen["guide"] == 1
+    assert seen["selected"] == 4 and seen["started"] == 0 and seen["guide"] == 1
     assert old_live.closed and old_vod.closed
     assert app.live_view is seen["new_live"]
 
@@ -121,3 +121,35 @@ async def test_an_empty_choice_is_ignored() -> None:
     view = SettingsView("late_show", True, never, never, never)
     view.themes.value = None
     await cast(Any, view.themes.on_change)(None)
+
+
+async def test_switching_theme_with_the_real_screens_off_the_page(
+    app: App, client: Any, tmp_path: Path
+) -> None:
+    """The settings page is on screen, so Live, Movies and Series are not: none may be updated."""
+    from iptv_app.views.live import LiveView
+    from iptv_app.views.search import SearchView
+    from iptv_app.views.vod import VodView
+    from iptv_core.cache import Catalogue
+
+    catalogue = Catalogue(tmp_path / "c.sqlite3")
+    page = cast(Any, app.page)
+    page.controls = []
+    page.add = lambda view: page.controls.append(view)
+    app.client, app.catalogue = client, catalogue
+    try:
+        app._build_home(selected=4)  # as after sign-in, then the Settings section opened
+        await app.change_theme("ident")  # raised "Control must be added to the page first"
+        assert app.settings.theme == "ident" and app.live_view is app.sections[0]
+        assert [type(s) for s in app.sections] == [
+            LiveView,
+            VodView,
+            VodView,
+            SearchView,
+            type(app.sections[4]),
+        ]
+        live = cast(LiveView, app.sections[0])
+        assert live._started is False  # loads when its section is opened
+        assert all(not s._started for s in app.sections if isinstance(s, VodView))
+    finally:
+        catalogue.close()
