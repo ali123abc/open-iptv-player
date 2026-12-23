@@ -159,3 +159,20 @@ async def test_autoplay_setting_is_saved(app: App) -> None:
     assert app.settings.autoplay_next is True  # on by default
     await app.set_autoplay(False)
     assert load_settings(app.settings_path).autoplay_next is False  # type: ignore[attr-defined]
+
+
+async def test_language_choices_are_saved_and_bad_keys_refused(app: App) -> None:
+    await app.set_languages("fr", "off")
+    saved = load_settings(app.settings_path)  # type: ignore[attr-defined]
+    assert (saved.audio_language, saved.subtitle_language) == ("fr", "off")
+    await app.set_languages("zz", "")  # unknown language
+    await app.set_languages("off", "")  # "off" only means something for subtitles
+    saved = load_settings(app.settings_path)  # type: ignore[attr-defined]
+    assert (saved.audio_language, saved.subtitle_language) == ("fr", "off")
+
+
+def test_older_settings_without_languages_load_with_defaults(tmp_path: Path) -> None:
+    path = tmp_path / "old.json"
+    path.write_text('{"theme": "late_show", "retired_key": 1}', encoding="utf-8")
+    loaded = load_settings(path)
+    assert (loaded.audio_language, loaded.subtitle_language) == ("", "")
