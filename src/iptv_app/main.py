@@ -30,6 +30,7 @@ from iptv_core import Credentials, XtreamClient, favourites
 from iptv_core.cache import Catalogue, default_path
 from iptv_core.filters import CatalogueFilter
 from iptv_core.guide import GuideStore
+from iptv_core.languages import is_known, mpv_language_options
 from iptv_core.models import LiveChannel, Movie, Series
 from iptv_core.progress import ProgressStore
 from iptv_core.progress import default_path as progress_path
@@ -130,6 +131,9 @@ class App:
             self.set_check_updates,
             self.set_autoplay,
             self.sign_out,
+            self.settings.audio_language,
+            self.settings.subtitle_language,
+            self.set_languages,
         )
         self.sections = [view, self._vod_view("movie"), self._vod_view("series"), search, settings]
         self.section = ft.Container(self.sections[selected], expand=True)
@@ -166,6 +170,16 @@ class App:
             await asyncio.to_thread(save_settings, self.settings)
         except OSError:
             log.warning("Could not save the autoplay setting")
+
+    async def set_languages(self, audio: str, subtitles: str) -> None:
+        if not (is_known(audio) and is_known(subtitles, allow_off=True)):
+            return
+        self.settings.audio_language = audio
+        self.settings.subtitle_language = subtitles
+        try:
+            await asyncio.to_thread(save_settings, self.settings)
+        except OSError:
+            log.warning("Could not save the language settings")
 
     async def set_check_updates(self, enabled: bool) -> None:
         self.settings.check_updates = enabled
@@ -356,6 +370,13 @@ class App:
                 start_at=start,
                 next_up=next_up,
                 autoplay_next=self.settings.autoplay_next,
+                mpv_options=(
+                    {}
+                    if live
+                    else mpv_language_options(
+                        self.settings.audio_language, self.settings.subtitle_language
+                    )
+                ),
             )
             self.show(player)
             return player

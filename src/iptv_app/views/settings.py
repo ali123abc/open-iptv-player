@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 import flet as ft
 
 from iptv_app.theme import THEMES, metrics
+from iptv_core.languages import DEFAULT, LANGUAGES, OFF
 
 ABOUT = (
     "Open IPTV Player is a media player. It supplies, hosts and recommends no channels, "
@@ -27,7 +28,11 @@ class SettingsView(ft.Container):
         on_check_updates: Callable[[bool], Awaitable[None]],
         on_autoplay: Callable[[bool], Awaitable[None]],
         on_sign_out: Callable[[], Awaitable[None]],
+        audio_language: str = DEFAULT,
+        subtitle_language: str = DEFAULT,
+        on_languages: Callable[[str, str], Awaitable[None]] | None = None,
     ) -> None:
+        self.on_languages = on_languages
         self.on_theme = on_theme
         self.on_check_updates = on_check_updates
         self.on_autoplay = on_autoplay
@@ -48,6 +53,26 @@ class SettingsView(ft.Container):
             value=autoplay_next,
             on_change=self._autoplay,
         )
+        languages = [(k, name) for k, (name, _) in LANGUAGES.items()]
+        self.audio = ft.Dropdown(
+            label="Audio language",
+            value=audio_language,
+            options=[ft.DropdownOption(key=DEFAULT, text="Player's choice")]
+            + [ft.DropdownOption(key=k, text=n) for k, n in languages],
+            on_select=self._languages_changed,
+            width=260,
+        )
+        self.subtitles = ft.Dropdown(
+            label="Subtitle language",
+            value=subtitle_language,
+            options=[
+                ft.DropdownOption(key=DEFAULT, text="Player's choice"),
+                ft.DropdownOption(key=OFF, text="No subtitles"),
+            ]
+            + [ft.DropdownOption(key=k, text=n) for k, n in languages],
+            on_select=self._languages_changed,
+            width=260,
+        )
         self.sign_out = ft.OutlinedButton(
             "Sign out", icon=ft.Icons.LOGOUT, on_click=self._sign_out_clicked
         )
@@ -56,7 +81,9 @@ class SettingsView(ft.Container):
                 [
                     ft.Text("Settings", theme_style=ft.TextThemeStyle.HEADLINE_LARGE),
                     self._section("Theme", self.themes),
-                    self._section("Playback", self.autoplay),
+                    self._section(
+                        "Playback", ft.Column([self.autoplay, self.audio, self.subtitles])
+                    ),
                     self._section("Updates", self.updates),
                     self._section("Account", self.sign_out),
                     self._section("About", ft.Text(ABOUT, selectable=True)),
@@ -88,6 +115,10 @@ class SettingsView(ft.Container):
 
     async def _updates(self, _: ft.Event[ft.Switch]) -> None:
         await self.on_check_updates(bool(self.updates.value))
+
+    async def _languages_changed(self, _: ft.Event[ft.Dropdown]) -> None:
+        if self.on_languages is not None:
+            await self.on_languages(self.audio.value or DEFAULT, self.subtitles.value or DEFAULT)
 
     async def _autoplay(self, _: ft.Event[ft.Switch]) -> None:
         await self.on_autoplay(bool(self.autoplay.value))
