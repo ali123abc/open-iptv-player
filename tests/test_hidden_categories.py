@@ -149,7 +149,9 @@ async def test_settings_lists_hidden_and_shows_one_again() -> None:
         shown.append((kind, category_id))
         hidden[kind].pop(category_id)
 
-    view = SettingsView("late_show", True, True, noop, noop, noop, noop, hidden, show)
+    view = SettingsView(
+        "late_show", True, True, noop, noop, noop, noop, hidden=hidden, on_show_category=show
+    )
     view.hidden_list.update = lambda: None  # type: ignore[method-assign]
     texts = [cast(ft.Text, cast(ft.Row, r).controls[0]).value for r in view.hidden_list.controls]
     assert texts == ["Live TV: Sport", "Movies: Kids"]
