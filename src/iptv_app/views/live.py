@@ -228,6 +228,14 @@ class LiveView(ft.Container):
                 tooltip="Remove from favourites" if starred else "Add to favourites",
                 on_click=self._star_clicked(channel),
             )
+        remove = None
+        if self.browser.category_id == RECENT and not self.browser.searching:
+            remove = ft.IconButton(
+                ft.Icons.CLOSE,
+                icon_color=ft.Colors.ON_SURFACE_VARIANT,
+                tooltip="Remove from Recent",
+                on_click=self._forget_clicked(channel),
+            )
         info = self._now.get(channel.name)
         # The guide is only looked up now and then: leave out a programme that has ended.
         now = info.now if info and info.now and info.now.stop > clock() else None
@@ -248,7 +256,9 @@ class LiveView(ft.Container):
             )
             if now
             else None,
-            trailing=ft.Row([*trailing, *([star] if star else [])], tight=True),
+            trailing=ft.Row(
+                [*trailing, *([star] if star else []), *([remove] if remove else [])], tight=True
+            ),
             bgcolor=ft.Colors.SURFACE_CONTAINER,
             # A tile keeps its content at the top of a taller row, so pad it to the middle.
             min_vertical_padding=16 if now else 27,
@@ -358,6 +368,16 @@ class LiveView(ft.Container):
     ) -> Callable[[ft.Event[ft.IconButton]], Awaitable[None]]:
         async def handler(_: ft.Event[ft.IconButton]) -> None:
             await self.browser.toggle_favourite(channel)
+            self._show_channels()
+            self.update()
+
+        return handler
+
+    def _forget_clicked(
+        self, channel: LiveChannel
+    ) -> Callable[[ft.Event[ft.IconButton]], Awaitable[None]]:
+        async def handler(_: ft.Event[ft.IconButton]) -> None:
+            await self.browser.forget(channel)
             self._show_channels()
             self.update()
 

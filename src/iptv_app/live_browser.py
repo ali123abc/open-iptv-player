@@ -102,6 +102,13 @@ class LiveBrowser:
         self.channels = []
         await self.load_more()
 
+    async def forget(self, channel: LiveChannel) -> None:
+        """Take a channel off the Recent list."""
+        if self.recents is None:
+            return
+        await self.recents.forget_channel(channel)
+        self.channels = [c for c in self.channels if c.stream_id != channel.stream_id]
+
     async def load_more(self) -> None:
         if self.category_id is None:
             return

@@ -139,10 +139,40 @@ async def test_recent_series_tile_shows_the_episode(
     browser.category_id = RECENT
     browser.items, browser.notes = [show], {7: "3. Third"}
     view = VodView(browser, on_open=_noop, on_category_opened=_noop)
-    tile = cast(ft.Container, view._tile(show))
+    stack = cast(ft.Stack, view._tile(show))  # Recently watched tiles carry a remove button
+    tile = cast(ft.Container, stack.controls[0])
     texts = [c.value for c in cast(ft.Column, tile.content).controls if isinstance(c, ft.Text)]
     assert texts == ["Demo Show", "3. Third"]
     browser.category_id = "1"  # elsewhere in the catalogue the note is not shown
     tile = cast(ft.Container, view._tile(show))
     assert len(cast(ft.Column, tile.content).controls) == 2
     recents.close()
+
+
+async def test_remove_from_recently_watched(
+    cat: Catalogue, client: XtreamClient, tmp_path: Path
+) -> None:
+    from iptv_app.live_browser import RECENT
+    from iptv_core.models import Movie
+    from iptv_core.recents import Recents
+
+    recents = Recents(tmp_path / "r.sqlite3")
+    keep, drop = Movie(stream_id=1, name="Keep"), Movie(stream_id=2, name="Drop")
+    browser = VodBrowser(cat, client, "movie", CatalogueFilter(), recents=recents)
+    try:
+        await browser.record_watched(keep)
+        await browser.record_watched(drop)
+        await browser.open_category(RECENT)
+        view = VodView(browser, on_open=_noop, on_category_opened=_noop)
+        view.update = lambda: None  # type: ignore[method-assign]  # not on a page
+        stack = cast(ft.Stack, view._tile(drop))
+        button = cast(ft.IconButton, cast(ft.Container, stack.controls[1]).content)
+        assert button.on_click is not None
+        await button.on_click(None)  # type: ignore[arg-type, misc]
+        assert [i.name for i in browser.items] == ["Keep"]
+        assert [i.name for i in await recents.titles("movie")] == ["Keep"]
+        assert isinstance(view._tile(keep), ft.Stack)
+        browser.category_id = "1"  # no remove button outside Recently watched
+        assert isinstance(view._tile(keep), ft.Container)
+    finally:
+        recents.close()

@@ -83,6 +83,14 @@ class VodBrowser:
             self.items = await self.recents.titles(self.kind)
             self.notes = await self.recents.notes(self.kind)
 
+    async def forget(self, item: Movie | Series) -> None:
+        """Take a title off Recently watched (its resume point stays)."""
+        if self.recents is None:
+            return
+        await self.recents.forget_title(item)
+        ident = _id(item)
+        self.items = [i for i in self.items if _id(i) != ident or type(i) is not type(item)]
+
     def is_favourite(self, item: Movie | Series) -> bool:
         return _id(item) in self.favourite_ids
 

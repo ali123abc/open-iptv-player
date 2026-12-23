@@ -320,3 +320,31 @@ async def test_view_shows_recent_hint_and_records_on_play(
         assert view.message.value == ""
     finally:
         recents.close()
+
+
+async def test_remove_channel_from_recent(
+    cat: Catalogue, client: XtreamClient, tmp_path: Path
+) -> None:
+    news = LiveChannel(stream_id=101, name="Demo News HD", category_id="1")
+    sport = LiveChannel(stream_id=102, name="Demo Sport", category_id="1")
+    recents = Recents(tmp_path / "library.sqlite3")
+
+    async def noop(*_: object) -> None:
+        return None
+
+    try:
+        browser = LiveBrowser(cat, client, recents=recents)
+        await browser.record_play(news)
+        await browser.record_play(sport)
+        view = LiveView(browser, on_play=noop, on_category_opened=noop, on_sign_out=noop)
+        view.update = lambda: None  # type: ignore[method-assign]  # not on a page
+        await view._open(live_browser.RECENT)
+        row = view.channels.controls[0]  # newest first: Demo Sport
+        assert isinstance(row, ft.ListTile) and isinstance(row.trailing, ft.Row)
+        button = row.trailing.controls[-1]
+        assert isinstance(button, ft.IconButton) and button.on_click is not None
+        await button.on_click(None)  # type: ignore[arg-type, misc]
+        assert [c.name for c in browser.channels] == ["Demo News HD"]
+        assert [c.name for c in await recents.channels()] == ["Demo News HD"]
+    finally:
+        recents.close()
