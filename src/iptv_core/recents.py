@@ -144,3 +144,27 @@ class Recents:
             except ValidationError:
                 log.warning("Skipping a recent %s that no longer loads", kind)
         return found
+
+    async def forget_channel(self, channel: LiveChannel) -> None:
+        """Take ``channel`` off the list. Resume points and favourites are left alone."""
+
+        def run() -> None:
+            with self._lock, self._db:
+                self._db.execute(
+                    "DELETE FROM recent_live WHERE stream_id = ?", (channel.stream_id,)
+                )
+
+        await asyncio.to_thread(run)
+
+    async def forget_title(self, item: Movie | Series) -> None:
+        """Take a movie or series off the list. Resume points and favourites are left alone."""
+        kind: VodKind = "movie" if isinstance(item, Movie) else "series"
+        ident = item.stream_id if isinstance(item, Movie) else item.series_id
+
+        def run() -> None:
+            with self._lock, self._db:
+                self._db.execute(
+                    "DELETE FROM recent_vod WHERE kind = ? AND item_id = ?", (kind, ident)
+                )
+
+        await asyncio.to_thread(run)

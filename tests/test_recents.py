@@ -117,3 +117,16 @@ async def test_series_note_is_kept_replaced_and_migrated(tmp_path: Path) -> None
     assert episode_note(show, "Demo Show: 2. Second") == "2. Second"
     assert episode_note(Movie(stream_id=1, name="A: B"), "A: B") is None
     recents.close()
+
+
+async def test_forget_removes_only_the_chosen_item(recents: Recents) -> None:
+    await recents.record(ch(1))
+    await recents.record(ch(2))
+    await recents.record_title(Movie(stream_id=1, name="Demo Film"))
+    await recents.record_title(Series(series_id=1, name="Demo Show"), "2. Two")
+    await recents.forget_channel(ch(1))
+    await recents.forget_title(Movie(stream_id=1, name="Demo Film"))
+    assert [c.stream_id for c in await recents.channels()] == [2]
+    assert await recents.titles("movie") == []
+    assert [s.name for s in await recents.titles("series")] == ["Demo Show"]  # same id, other kind
+    await recents.forget_channel(ch(99))  # not on the list: nothing happens

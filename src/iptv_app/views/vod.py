@@ -292,7 +292,7 @@ class VodView(ft.Container):
                     overflow=ft.TextOverflow.ELLIPSIS,
                 )
             )
-        return ft.Container(
+        tile = ft.Container(
             ft.Column(lines, spacing=metrics().gap_small),
             on_click=open_item,
             ink=True,  # the highlight for hover and keyboard focus shows around the poster
@@ -300,6 +300,23 @@ class VodView(ft.Container):
             border_radius=metrics().radius,
             tooltip=item.name,
         )
+        if self.browser.category_id != RECENT or self.browser.searching:
+            return tile
+
+        async def forget(_: ft.Event[ft.IconButton]) -> None:
+            await self.browser.forget(item)
+            self._show_items()
+            self.update()
+
+        remove = ft.IconButton(
+            ft.Icons.CLOSE,
+            icon_size=18,
+            icon_color=ft.Colors.ON_SURFACE,
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
+            tooltip="Remove from Recently watched",
+            on_click=forget,
+        )
+        return ft.Stack([tile, ft.Container(remove, right=4, top=4)])
 
     async def _more(self, _: ft.Event[ft.TextButton]) -> None:
         await self.browser.load_more()
