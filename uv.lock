@@ -889,7 +889,7 @@ wheels = [
 
 [[package]]
 name = "open-iptv-player"
-version = "1.0.0"
+version = "1.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "defusedxml" },

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/ali123abc/open-iptv-player/compare/open-iptv-player-v1.0.0...open-iptv-player-v1.1.0) (2026-12-23)
+
+
+### Features
+
+* remove channels, movies and series from Recently watched ([#122](https://github.com/ali123abc/open-iptv-player/issues/122)) ([9845210](https://github.com/ali123abc/open-iptv-player/commit/9845210a3295b3159af39efd2b21611116f79e6d))
+
 ## [1.0.0](https://github.com/ali123abc/open-iptv-player/compare/open-iptv-player-v0.3.0...open-iptv-player-v1.0.0) (2026-12-22)
 
 
