@@ -17,6 +17,10 @@ CATEGORY_HEIGHT = 48
 Handler = Callable[[Any], Awaitable[None]]
 
 
+async def do_nothing() -> None:
+    """Default for optional callbacks that take no arguments."""
+
+
 def side_rail(on_change: Handler) -> ft.NavigationRail:
     """The sections, with the open one filled in the accent colour."""
 
@@ -71,9 +75,24 @@ def section_header(title: str, search: ft.Control, actions: Sequence[ft.Control]
 
 
 def category_tile(
-    name: str, selected: bool, on_click: Handler, icon: ft.IconData | None = None
+    name: str,
+    selected: bool,
+    on_click: Handler,
+    icon: ft.IconData | None = None,
+    on_hide: Handler | None = None,
 ) -> ft.ListTile:
+    """A category row; ``on_hide`` adds a small button that hides it from the list."""
     return ft.ListTile(
+        trailing=(
+            ft.IconButton(
+                ft.Icons.VISIBILITY_OFF_OUTLINED,
+                icon_size=16,
+                tooltip="Hide this category (bring it back in Settings)",
+                on_click=on_hide,
+            )
+            if on_hide
+            else None
+        ),
         leading=ft.Icon(icon, size=18) if icon else None,
         title=ft.Text(name, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
         dense=True,

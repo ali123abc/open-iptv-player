@@ -16,6 +16,7 @@ from iptv_app.views.parts import (
     CATEGORY_HEIGHT,
     CATEGORY_WIDTH,
     category_tile,
+    do_nothing,
     search_field,
     section_header,
     skeleton_rows,
@@ -63,8 +64,10 @@ class LiveView(ft.Container):
         on_sign_out: Callable[[], Awaitable[None]],
         start_category: str | None = None,
         on_guide_source: Callable[[str], Awaitable[None]] | None = None,
+        on_categories_hidden: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.browser = browser
+        self.on_categories_hidden = on_categories_hidden or do_nothing
         self.guide: Guide | None = None
         self.on_guide_source = on_guide_source
         self._now: dict[str, NowNext] = {}
@@ -160,15 +163,21 @@ class LiveView(ft.Container):
     async def _show_categories(self) -> None:
         cats = self.browser.categories
         if self.browser.category_id is None and cats:
-            ids = {c.category_id for c in self.browser.sidebar()}
-            first = self.start_category if self.start_category in ids else cats[0].category_id
-            await self._open(first)
+            shown = self.browser.sidebar()
+            ids = {c.category_id for c in shown}
+            real = [c for c in shown if c.category_id in {k.category_id for k in cats}]
+            if real:
+                first = self.start_category if self.start_category in ids else real[0].category_id
+                await self._open(first)
+            else:
+                self.channels.controls = []  # everything is hidden: don't leave a stale list
         self.categories.controls = [
             category_tile(
                 c.category_name,
                 c.category_id == self.browser.category_id,
                 self._category_clicked(c.category_id),
                 OWN_ICONS.get(c.category_id),
+                None if c.category_id in OWN_ICONS else self._hide_clicked(c.category_id),
             )
             for c in self.browser.sidebar()
         ]
@@ -177,6 +186,23 @@ class LiveView(ft.Container):
         self.update()
 
     # ---- Events ---------------------------------------------------------------------
+
+    def _hide_clicked(
+        self, category_id: str
+    ) -> Callable[[ft.Event[ft.IconButton]], Awaitable[None]]:
+        async def handler(_: ft.Event[ft.IconButton]) -> None:
+            self.browser.hide(category_id)
+            await self.on_categories_hidden()
+            if self.browser.category_id == category_id:
+                self.browser.category_id = None  # open the first one left
+            await self.refresh_categories()
+
+        return handler
+
+    async def refresh_categories(self) -> None:
+        """Redraw the category list, e.g. after Settings brought hidden ones back."""
+        if self._started:
+            await self._show_categories()
 
     def _category_clicked(
         self, category_id: str

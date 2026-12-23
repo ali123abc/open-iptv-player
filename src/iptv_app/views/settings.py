@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+import contextlib
+from collections.abc import Awaitable, Callable, Mapping
 
 import flet as ft
 
 from iptv_app.theme import THEMES, metrics
+
+KIND_LABELS = {"live": "Live TV", "movie": "Movies", "series": "Series"}
 
 ABOUT = (
     "Open IPTV Player is a media player. It supplies, hosts and recommends no channels, "
@@ -27,7 +30,11 @@ class SettingsView(ft.Container):
         on_check_updates: Callable[[bool], Awaitable[None]],
         on_autoplay: Callable[[bool], Awaitable[None]],
         on_sign_out: Callable[[], Awaitable[None]],
+        hidden: Mapping[str, Mapping[str, str]] | None = None,
+        on_show_category: Callable[[str, str], Awaitable[None]] | None = None,
     ) -> None:
+        self.hidden = hidden if hidden is not None else {}
+        self.on_show_category = on_show_category
         self.on_theme = on_theme
         self.on_check_updates = on_check_updates
         self.on_autoplay = on_autoplay
@@ -48,6 +55,8 @@ class SettingsView(ft.Container):
             value=autoplay_next,
             on_change=self._autoplay,
         )
+        self.hidden_list = ft.Column(spacing=metrics().gap_tiny)
+        self.show_hidden()
         self.sign_out = ft.OutlinedButton(
             "Sign out", icon=ft.Icons.LOGOUT, on_click=self._sign_out_clicked
         )
@@ -57,6 +66,7 @@ class SettingsView(ft.Container):
                     ft.Text("Settings", theme_style=ft.TextThemeStyle.HEADLINE_LARGE),
                     self._section("Theme", self.themes),
                     self._section("Playback", self.autoplay),
+                    self._section("Hidden categories", self.hidden_list),
                     self._section("Updates", self.updates),
                     self._section("Account", self.sign_out),
                     self._section("About", ft.Text(ABOUT, selectable=True)),
@@ -67,6 +77,38 @@ class SettingsView(ft.Container):
             padding=metrics().margin,
             expand=True,
         )
+
+    def show_hidden(self) -> None:
+        """List the categories hidden from Live TV, Movies and Series, each with Show."""
+        rows: list[ft.Control] = []
+        for kind, label in KIND_LABELS.items():
+            for category_id, name in self.hidden.get(kind, {}).items():
+                rows.append(
+                    ft.Row(
+                        [
+                            ft.Text(f"{label}: {name}", expand=True),
+                            ft.TextButton("Show", on_click=self._show_clicked(kind, category_id)),
+                        ]
+                    )
+                )
+        self.hidden_list.controls = rows or [
+            ft.Text(
+                "None. Use the eye button next to a category to hide it.",
+                color=ft.Colors.ON_SURFACE_VARIANT,
+            )
+        ]
+
+    def _show_clicked(
+        self, kind: str, category_id: str
+    ) -> Callable[[ft.Event[ft.TextButton]], Awaitable[None]]:
+        async def handler(_: ft.Event[ft.TextButton]) -> None:
+            if self.on_show_category:
+                await self.on_show_category(kind, category_id)
+            self.show_hidden()
+            with contextlib.suppress(RuntimeError):  # off screen until first shown
+                self.hidden_list.update()
+
+        return handler
 
     @staticmethod
     def _section(title: str, control: ft.Control) -> ft.Control:

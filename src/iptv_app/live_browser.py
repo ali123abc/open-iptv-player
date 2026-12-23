@@ -34,6 +34,8 @@ class LiveBrowser:
     favourite_ids: set[int] = field(default_factory=set)
     searching: bool = False
     recents: Recents | None = None
+    hidden: dict[str, str] = field(default_factory=dict)
+    """Categories the user hid (id to name). Shared with the saved settings."""
 
     async def load_categories(self) -> None:
         self.categories = await self.catalogue.categories("live")
@@ -47,7 +49,13 @@ class LiveBrowser:
             own.append(Category(category_id=FAVOURITES, category_name="Favourites"))
         if self.recents is not None:
             own.append(Category(category_id=RECENT, category_name="Recent"))
-        return [*own, *self.categories]
+        return [*own, *(c for c in self.categories if c.category_id not in self.hidden)]
+
+    def hide(self, category_id: str) -> None:
+        """Hide a provider category from the list. Favourites and Recent can't be hidden."""
+        for c in self.categories:
+            if c.category_id == category_id:
+                self.hidden[category_id] = c.category_name
 
     async def record_play(self, channel: LiveChannel) -> None:
         """Remember a played channel; the Recent list shows it next time it opens."""
