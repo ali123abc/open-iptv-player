@@ -283,6 +283,10 @@ class App:
         self.section.update()
         if isinstance(view, LiveView | VodView):
             await view.start()
+            await view.refresh_categories()  # hidden or restored since it was last shown
+        elif isinstance(view, SettingsView):
+            view.show_hidden()
+            view.hidden_list.update()
 
     async def play_channel(self, channel: LiveChannel) -> None:
         self.detail_view = None  # Back returns to the channel list
@@ -409,11 +413,6 @@ class App:
             self.show(self.home)
         if isinstance(self.section.content, VodView):
             await self.section.content.favourites_changed()
-        if isinstance(self.section.content, (VodView, LiveView)):
-            await self.section.content.refresh_categories()
-        if isinstance(self.section.content, SettingsView):
-            self.section.content.show_hidden()
-            self.section.content.update()
 
     def category_remembered(
         self, kind: VodKind | Literal["live"]
