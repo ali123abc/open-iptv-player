@@ -26,6 +26,10 @@ class Settings(BaseModel):
     always_exclude: list[str] = Field(default_factory=list)
     last_category: dict[Literal["live", "movie", "series"], str] = Field(default_factory=dict)
     """Category last opened per kind, to reopen where the user left off."""
+    hidden_categories: dict[Literal["live", "movie", "series"], dict[str, str]] = Field(
+        default_factory=dict
+    )
+    """Categories the user hid from the lists, per kind: category id to its name."""
     check_updates: bool = True
     """Look for a newer release on GitHub once a day (ADR 0014)."""
     update_checked_at: float = 0.0
