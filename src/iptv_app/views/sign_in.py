@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -30,12 +31,23 @@ def sign_in_view(on_signed_in: Callable[[Credentials], Awaitable[None]]) -> ft.C
             border_radius=metrics().radius,
             border_color=ft.Colors.TRANSPARENT,
             focused_border_color=ft.Colors.PRIMARY,
+            focused_border_width=3,  # clear on a TV, seen from the sofa
             **options,
         )
 
-    server = field("Server URL", hint_text="http://host:8080", autofocus=True)
-    username = field("Username", autocorrect=False)
-    password = field("Password", password=True, can_reveal_password=True)
+    server = field(
+        "Server URL",
+        hint_text="http://host:8080",
+        autofocus=True,
+        text_input_action=ft.TextInputAction.NEXT,
+    )
+    username = field("Username", autocorrect=False, text_input_action=ft.TextInputAction.NEXT)
+    password = field(
+        "Password",
+        password=True,
+        can_reveal_password=True,
+        text_input_action=ft.TextInputAction.DONE,
+    )
     warning = ft.Text(
         HTTP_WARNING,
         color=ft.Colors.TERTIARY,
@@ -78,6 +90,17 @@ def sign_in_view(on_signed_in: Callable[[Credentials], Awaitable[None]]) -> ft.C
             await asyncio.sleep(NOTICE_SECONDS)
         await on_signed_in(creds)
 
+    def go_to(next_field: ft.TextField) -> Callable[[ft.Event[ft.TextField]], Awaitable[None]]:
+        """The keyboard's Next key (a TV remote has no Tab) moves on to the next field."""
+
+        async def handler(_: ft.Event[ft.TextField]) -> None:
+            with contextlib.suppress(RuntimeError):  # not on screen
+                await next_field.focus()
+
+        return handler
+
+    server.on_submit = go_to(username)
+    username.on_submit = go_to(password)
     server.on_change = on_server_change
     server.on_blur = on_server_change
     password.on_submit = sign_in  # type: ignore[assignment]

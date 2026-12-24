@@ -80,3 +80,25 @@ def test_plain_http_shows_the_warning(form: Form) -> None:
         server.value = f"{scheme}://xtream.example.invalid"
         cast(Any, server.on_change)(None)
         assert form.warning.visible is shown
+
+
+async def test_the_keyboards_next_key_moves_through_the_fields(
+    form: Form, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A TV remote has no Tab key: the on-screen keyboard's Next key must move on."""
+    server, username, password = form.fields
+    focused: list[ft.TextField] = []
+
+    async def record(self: ft.TextField) -> None:
+        focused.append(self)
+
+    monkeypatch.setattr(ft.TextField, "focus", record)
+    for source in (server, username):
+        assert source.on_submit is not None
+        await cast(Any, source.on_submit)(None)
+    assert focused == [username, password]
+    assert [f.text_input_action for f in form.fields] == [
+        ft.TextInputAction.NEXT,
+        ft.TextInputAction.NEXT,
+        ft.TextInputAction.DONE,
+    ]
