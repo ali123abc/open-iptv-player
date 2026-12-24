@@ -24,7 +24,7 @@ from iptv_app.views.parts import side_rail
 from iptv_app.views.player import PlayerView
 from iptv_app.views.search import SearchView
 from iptv_app.views.settings import SettingsView
-from iptv_app.views.sign_in import sign_in_view
+from iptv_app.views.sign_in import SignInView, sign_in_view
 from iptv_app.views.vod import VodView
 from iptv_app.vod_browser import VodBrowser, VodKind
 from iptv_core import Credentials, XtreamClient, favourites
@@ -70,6 +70,7 @@ class App:
         self.home: ft.Control | None = None
         self.detail_view: ft.Control | None = None
         self.streams = OneStream()
+        self.sign_in: SignInView | None = None
 
     async def start(self) -> None:
         creds = await self.secrets.load_credentials()
@@ -79,11 +80,14 @@ class App:
             await self.show_home(creds)
 
     def show(self, view: ft.Control) -> None:
+        self.sign_in = None
         self.page.controls.clear()
         self.page.add(view)
 
     def show_sign_in(self) -> None:
-        self.show(sign_in_view(self.signed_in))
+        view = sign_in_view(self.signed_in)
+        self.show(view)
+        self.sign_in = view
 
     async def show_home(self, creds: Credentials) -> None:
         self.client = XtreamClient(creds)
@@ -469,6 +473,9 @@ async def main(page: ft.Page) -> None:
 
     async def on_key(e: ft.KeyboardEvent) -> None:
         # The player has no text fields, so keys only matter while it is showing.
+        if app.sign_in is not None:
+            await app.sign_in.handle_key(e.key)  # Up and Down, for a remote
+            return
         player = app.streams.current
         if isinstance(player, PlayerView):
             await player.handle_key(e.key, e.ctrl, e.alt, e.meta)

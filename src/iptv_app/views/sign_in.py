@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, cast
 
 import flet as ft
 
@@ -22,7 +22,35 @@ FORM_WIDTH = 440
 NOTICE_SECONDS = 2.5  # how long a sign-in warning stays up before the app opens
 
 
-def sign_in_view(on_signed_in: Callable[[Credentials], Awaitable[None]]) -> ft.Control:
+class SignInView(ft.Container):
+    """The sign-in screen. It moves focus with the arrow keys, because a TV remote has no mouse
+    and a focused text box keeps the arrows for itself."""
+
+    def __init__(self, content: ft.Control, order: list[ft.Control]) -> None:
+        super().__init__(
+            content, alignment=ft.Alignment.CENTER, padding=metrics().margin, expand=True
+        )
+        self.order = order
+        self.current = 0
+
+    def focused(self, control: ft.Control) -> Callable[[ft.Event[Any]], None]:
+        def handler(_: ft.Event[Any]) -> None:
+            self.current = self.order.index(control)
+
+        return handler
+
+    async def handle_key(self, key: str) -> bool:
+        """Up and Down move between the boxes and the button. False for any other key."""
+        step = {"ARROW DOWN": 1, "ARROW UP": -1}.get(key.upper())
+        if step is None:
+            return False
+        self.current = min(max(self.current + step, 0), len(self.order) - 1)
+        with contextlib.suppress(RuntimeError):  # not on screen
+            await cast(Any, self.order[self.current]).focus()
+        return True
+
+
+def sign_in_view(on_signed_in: Callable[[Credentials], Awaitable[None]]) -> SignInView:
     def field(label: str, **options: Any) -> ft.TextField:
         return ft.TextField(
             label=label,
@@ -135,4 +163,7 @@ def sign_in_view(on_signed_in: Callable[[Credentials], Awaitable[None]]) -> ft.C
         scroll=ft.ScrollMode.AUTO,  # for windows too short for the form
         expand=True,
     )
-    return ft.Container(page, alignment=ft.Alignment.CENTER, padding=metrics().margin, expand=True)
+    view = SignInView(page, [server, username, password, button])
+    for control in view.order:
+        cast(Any, control).on_focus = view.focused(control)
+    return view

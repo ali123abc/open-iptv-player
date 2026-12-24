@@ -102,3 +102,24 @@ async def test_the_keyboards_next_key_moves_through_the_fields(
         ft.TextInputAction.NEXT,
         ft.TextInputAction.DONE,
     ]
+
+
+async def test_arrow_keys_move_focus_down_and_up_the_form(
+    form: Form, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A focused text box keeps the arrow keys, so the screen moves focus itself."""
+    outer = sign_in.sign_in_view(cast(Any, None))
+    focused: list[object] = []
+
+    async def record(self: ft.Control) -> None:
+        focused.append(self)
+
+    monkeypatch.setattr(ft.TextField, "focus", record)
+    monkeypatch.setattr(ft.FilledButton, "focus", record)
+    server, username, password, button = outer.order
+    assert not await outer.handle_key("Enter")
+    for key in ("Arrow Down", "Arrow Down", "Arrow Down", "Arrow Down", "Arrow Up"):
+        assert await outer.handle_key(key)
+    assert focused == [username, password, button, button, password]
+    outer.order[0].on_focus(None)  # type: ignore[misc]
+    assert outer.current == 0 and server is outer.order[0]
