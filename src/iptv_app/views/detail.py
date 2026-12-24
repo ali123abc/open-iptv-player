@@ -333,7 +333,10 @@ class SeriesDetailView(_DetailView):
                 return
 
     def _show_episodes(self) -> None:
-        self.episodes.controls = [self._row(e) for e in self.detail.episodes]
+        rows = [self._row(e) for e in self.detail.episodes]
+        if rows:
+            rows[0].autofocus = True  # type: ignore[attr-defined]  # a remote's OK key needs focus
+        self.episodes.controls = rows
 
     def _row(self, episode: Episode) -> ft.Control:
         d = self.detail

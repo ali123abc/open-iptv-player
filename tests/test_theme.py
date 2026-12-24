@@ -85,6 +85,7 @@ def test_apply_theme_colours_the_page(theme: Theme) -> None:
     assert scheme == color_scheme(theme.palette)
     assert page.dark_theme.text_theme == text_theme(theme)
     assert page.dark_theme.font_family == theme.fonts.body
+    assert page.dark_theme.focus_color and page.dark_theme.hover_color  # a remote's focus shows
     tiles = page.dark_theme.list_tile_theme
     assert tiles is not None and tiles.selected_tile_color == theme.palette.selected
     for role in ("surface", "surface_container", "primary", "tertiary", "error"):

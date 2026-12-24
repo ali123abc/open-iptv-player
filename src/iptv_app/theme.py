@@ -265,6 +265,9 @@ def apply_theme(page: ft.Page, theme: Theme) -> None:
         scaffold_bgcolor=theme.palette.background,
         font_family=theme.fonts.body,
         text_theme=text_theme(theme),
+        # Where a remote's focus is must be easy to see from the sofa.
+        focus_color=ft.Colors.with_opacity(0.4, theme.palette.accent),
+        hover_color=ft.Colors.with_opacity(0.15, theme.palette.accent),
         list_tile_theme=ft.ListTileTheme(
             shape=ft.RoundedRectangleBorder(radius=theme.metrics.radius),
             # Roles named inside a theme resolve to Flutter's own defaults, so use the palette.

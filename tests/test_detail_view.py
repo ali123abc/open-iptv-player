@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import flet as ft
 import pytest
 import respx
@@ -80,6 +82,8 @@ async def test_series_view_switches_seasons(client: XtreamClient, api: respx.Moc
     await view.start()
     assert [o.key for o in view.seasons.options] == ["1", "2"] and view.seasons.value == "1"
     assert len(view.episodes.controls) == 2
+    first, second = cast(list[ft.ListTile], view.episodes.controls)
+    assert first.autofocus and not second.autofocus  # a remote's OK key starts the first
     view.choose(2)
     assert len(view.episodes.controls) == 1
 
