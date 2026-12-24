@@ -36,6 +36,25 @@ async def test_movie_view(client: XtreamClient, api: respx.MockRouter) -> None:
     ]
 
 
+async def test_play_gets_focus_so_the_remotes_ok_key_works(
+    client: XtreamClient, api: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.get("/player_api.php").respond(json=load("vod_info"))
+    focused: list[ft.Control] = []
+
+    async def record(self: ft.Control) -> None:
+        focused.append(self)
+
+    monkeypatch.setattr(ft.FilledButton, "focus", record)
+
+    async def noop(*_: object) -> None:
+        return None
+
+    view = MovieDetailView(MovieDetail(client, Movie(stream_id=501, name="Demo")), noop, noop)
+    await view.start()
+    assert focused == [view.play_button]
+
+
 async def test_movie_view_error_still_playable(client: XtreamClient, api: respx.MockRouter) -> None:
     api.get("/player_api.php").respond(status_code=401)
 

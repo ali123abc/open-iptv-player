@@ -268,6 +268,9 @@ class MovieDetailView(_DetailView):
         ]
         self.play_button.disabled = False  # playable even when the details failed
         self._redraw()
+        # A remote's OK key only presses what has focus, and nothing has it yet.
+        with contextlib.suppress(RuntimeError):  # not on screen
+            await self.play_button.focus()
 
 
 class SeriesDetailView(_DetailView):
