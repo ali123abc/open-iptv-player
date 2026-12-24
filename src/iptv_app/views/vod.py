@@ -14,6 +14,7 @@ from iptv_app.views.parts import (
     CATEGORY_HEIGHT,
     CATEGORY_WIDTH,
     category_tile,
+    focus_tile,
     search_field,
     section_header,
     skeleton_tiles,
@@ -257,7 +258,7 @@ class VodView(ft.Container):
     def _tile(self, item: Movie | Series) -> ft.Control:
         continuing = self.browser.category_id == CONTINUE and not self.browser.searching
 
-        async def open_item(_: ft.Event[ft.Container]) -> None:
+        async def open_item(_: ft.Event[ft.TextButton]) -> None:
             await (self.on_resume if continuing else self.on_open)(item)
 
         lines: list[ft.Control] = [_poster(item)]
@@ -292,13 +293,11 @@ class VodView(ft.Container):
                     overflow=ft.TextOverflow.ELLIPSIS,
                 )
             )
-        return ft.Container(
+        return focus_tile(
             ft.Column(lines, spacing=metrics().gap_small),
-            on_click=open_item,
-            ink=True,  # the highlight for hover and keyboard focus shows around the poster
-            padding=metrics().gap_small,
-            border_radius=metrics().radius,
+            open_item,
             tooltip=item.name,
+            padding=metrics().gap_small,
         )
 
     async def _more(self, _: ft.Event[ft.TextButton]) -> None:

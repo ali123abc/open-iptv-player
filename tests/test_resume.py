@@ -71,10 +71,9 @@ async def test_episode_resumes_where_it_stopped(
     first = view.detail.episodes[0]
     await store.save(episode_key(first.id), 300, 2700)
     await view.refresh_progress()
-    tile = cast(ft.ListTile, view.episodes.controls[0])
-    assert "Resume from 5:00" in cast(ft.Text, tile.subtitle).value
-    assert tile.trailing is not None
-    assert cast(ft.ListTile, view.episodes.controls[1]).trailing is None
+    first_tile, second_tile = cast(list[ft.TextButton], view.episodes.controls)
+    assert "Resume from 5:00" in _text(first_tile)
+    assert _has_start_over(first_tile) and not _has_start_over(second_tile)
     store.close()
 
 
@@ -208,3 +207,14 @@ async def test_resume_waits_for_the_stream_and_retries_a_dropped_seek(
     assert fake.seeks == [754, 754, 754] and fake.position == 754
     await player.release()
     store.close()
+
+
+def _text(tile: ft.TextButton) -> str:
+    row = cast(ft.Row, tile.content)
+    return " ".join(
+        t.value for t in cast(ft.Column, row.controls[1]).controls if isinstance(t, ft.Text)
+    )
+
+
+def _has_start_over(tile: ft.TextButton) -> bool:
+    return any(isinstance(c, ft.IconButton) for c in cast(ft.Row, tile.content).controls)

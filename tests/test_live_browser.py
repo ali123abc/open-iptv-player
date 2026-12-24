@@ -14,6 +14,7 @@ from iptv_app import live_browser
 from iptv_app.live_browser import LiveBrowser
 from iptv_app.views import live as views_live
 from iptv_app.views.live import LiveView
+from iptv_app.views.parts import is_selected
 from iptv_core import XtreamClient
 from iptv_core.cache import Catalogue
 from iptv_core.favourites import Favourites
@@ -154,8 +155,10 @@ async def test_no_favourites_store_means_no_favourites_entry(
 
 
 def _star(row: ft.Control) -> ft.IconButton:
-    assert isinstance(row, ft.ListTile) and isinstance(row.trailing, ft.Row)
-    star = row.trailing.controls[-1]
+    assert isinstance(row, ft.TextButton) and isinstance(row.content, ft.Row)
+    trailing = row.content.controls[-1]
+    assert isinstance(trailing, ft.Row)
+    star = trailing.controls[-1]
     assert isinstance(star, ft.IconButton)
     return star
 
@@ -180,8 +183,8 @@ async def test_view_stars_and_empty_favourites_hint(
         view.update = lambda: None  # type: ignore[method-assign]  # not on a page
         await view.browser.load_categories()
         await view._show_categories()
-        tiles = [t for t in view.categories.controls if isinstance(t, ft.ListTile)]
-        assert [t.selected for t in tiles] == [False, True]  # Favourites, then the open one
+        tiles = [t for t in view.categories.controls if isinstance(t, ft.TextButton)]
+        assert [is_selected(t) for t in tiles] == [False, True]  # Favourites, then the open one
         row = view.channels.controls[0]
         assert _star(row).icon == ft.Icons.STAR_BORDER
 
@@ -312,7 +315,7 @@ async def test_view_shows_recent_hint_and_records_on_play(
         assert view.message.value == views_live.NO_RECENT
         await view._open("1")
         row = view.channels.controls[0]
-        assert isinstance(row, ft.ListTile) and row.on_click is not None
+        assert isinstance(row, ft.TextButton) and row.on_click is not None
         await row.on_click(None)  # type: ignore[arg-type, func-returns-value, misc]
         assert played == ["Demo News HD"]
         await view._open(live_browser.RECENT)

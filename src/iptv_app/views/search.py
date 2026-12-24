@@ -10,7 +10,7 @@ import flet as ft
 
 from iptv_app.global_search import GlobalSearch, Results
 from iptv_app.theme import metrics
-from iptv_app.views.parts import search_field, section_header
+from iptv_app.views.parts import CATEGORY_HEIGHT, focus_tile, search_field, section_header
 from iptv_core.models import LiveChannel, Movie, Series
 
 SEARCH_DELAY = 0.25  # seconds of quiet typing before searching
@@ -86,15 +86,22 @@ class SearchView(ft.Container):
         return rows
 
     def _row(self, icon: str, item: LiveChannel | Movie | Series) -> ft.Control:
-        async def go(_: ft.Event[ft.ListTile]) -> None:
+        async def go(_: ft.Event[ft.TextButton]) -> None:
             if isinstance(item, LiveChannel):
                 await self.on_play(item)
             else:
                 await self.on_open(item)
 
-        return ft.ListTile(
-            leading=ft.Icon(icon, color=ft.Colors.ON_SURFACE_VARIANT),
-            title=ft.Text(item.name),
-            dense=True,
-            on_click=go,
+        return focus_tile(
+            ft.Row(
+                [
+                    ft.Icon(icon, color=ft.Colors.ON_SURFACE_VARIANT),
+                    ft.Text(
+                        item.name, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS, expand=True
+                    ),
+                ],
+                spacing=metrics().gap,
+            ),
+            go,
+            height=CATEGORY_HEIGHT,
         )

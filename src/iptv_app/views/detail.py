@@ -10,6 +10,7 @@ import flet as ft
 from iptv_app.detail import MovieDetail, SeriesDetail, format_clock, format_duration, next_episode
 from iptv_app.playback import NextUp
 from iptv_app.theme import metrics
+from iptv_app.views.parts import focus_tile
 from iptv_core.models import Episode
 from iptv_core.progress import Progress, ProgressStore, episode_key, movie_key
 
@@ -344,7 +345,7 @@ class SeriesDetailView(_DetailView):
         key = episode_key(episode.id)
         saved = self.saved.get(key)
 
-        async def play(_: ft.Event[ft.ListTile], from_start: bool = False) -> None:
+        async def play(_: ft.Event[ft.TextButton], from_start: bool = False) -> None:
             await self._play_episode(episode, from_start)
 
         async def start_over(_: ft.Event[ft.IconButton]) -> None:
@@ -354,23 +355,33 @@ class SeriesDetailView(_DetailView):
         if saved is not None:
             resume = f"Resume from {format_clock(saved.position)}"
             length = f"{resume} · {length}" if length else resume
-        return ft.ListTile(
-            leading=ft.Icon(ft.Icons.PLAY_CIRCLE_OUTLINE),
-            title=ft.Text(
+        text = [
+            ft.Text(
                 d.episode_label(episode),
                 theme_style=ft.TextThemeStyle.TITLE_MEDIUM,
                 no_wrap=True,
                 overflow=ft.TextOverflow.ELLIPSIS,
+            )
+        ]
+        if length:
+            text.append(ft.Text(length, color=ft.Colors.ON_SURFACE_VARIANT))
+        return focus_tile(
+            ft.Row(
+                [
+                    ft.Icon(ft.Icons.PLAY_CIRCLE_OUTLINE),
+                    ft.Column(text, spacing=2, tight=True, expand=True),
+                    *(
+                        [ft.IconButton(ft.Icons.REPLAY, tooltip="Start over", on_click=start_over)]
+                        if saved is not None
+                        else []
+                    ),
+                ],
+                spacing=metrics().gap,
             ),
+            play,
             bgcolor=ft.Colors.SURFACE_CONTAINER,
+            height=64,
             margin=ft.Margin.only(bottom=metrics().gap_small),
-            subtitle=ft.Text(length) if length else None,
-            trailing=(
-                ft.IconButton(ft.Icons.REPLAY, tooltip="Start over", on_click=start_over)
-                if saved is not None
-                else None
-            ),
-            on_click=play,
         )
 
     async def _play_episode(self, episode: Episode, from_start: bool = False) -> None:

@@ -74,7 +74,7 @@ async def test_view_lists_groups_and_opens_results(
     await view.show("demo news")  # not on a page: must not raise
     texts = [c.value for c in view.results.controls if isinstance(c, ft.Text)]
     assert texts == ["Live TV", "Movies", "Series"]
-    tiles = [c for c in view.results.controls if isinstance(c, ft.ListTile)]
+    tiles = [c for c in view.results.controls if isinstance(c, ft.TextButton)]
     assert len(tiles) == 3 and view.message.value == ""
     for tile in tiles:
         assert tile.on_click is not None

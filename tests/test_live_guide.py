@@ -44,6 +44,18 @@ async def guide(tmp_path: Path) -> Guide:
     return Guide(store, URL)
 
 
+def _subtitle(row: ft.Control) -> ft.Control | None:
+    """The programme line under a channel name, if the row has one."""
+    assert isinstance(row, ft.TextButton) and isinstance(row.content, ft.Row)
+    title = cast(ft.Column, row.content.controls[1])
+    return title.controls[1] if len(title.controls) > 1 else None
+
+
+def _trailing(row: ft.Control) -> ft.Row:
+    assert isinstance(row, ft.TextButton) and isinstance(row.content, ft.Row)
+    return cast(ft.Row, row.content.controls[-1])
+
+
 async def _noop(*_: object) -> None:
     return None
 
@@ -86,7 +98,7 @@ async def test_a_nonsense_guide_time_never_stops_playback(
     await view._show_categories()
     monkeypatch.setattr("iptv_app.guide_service.time.localtime", refuse)
     await view.guide_updated(guide)
-    row = cast(ft.ListTile, view.channels.controls[0])
+    row = cast(ft.TextButton, view.channels.controls[0])
     await row.on_click(None)  # type: ignore[arg-type, func-returns-value, misc]
     assert played == [NEWS]
     monkeypatch.undo()
@@ -100,28 +112,27 @@ async def test_rows_show_what_is_on_now(
     view = _view(cat, client)
     await view.browser.load_categories()
     await view._show_categories()
-    assert all(isinstance(r, ft.ListTile) and r.subtitle is None for r in view.channels.controls)
+    assert all(_subtitle(r) is None for r in view.channels.controls)
     await view.guide_updated(guide)
     news, other = view.channels.controls
-    assert isinstance(news, ft.ListTile) and isinstance(news.subtitle, ft.Text)
-    assert news.subtitle.value == "Evening Demo Bulletin"
-    assert isinstance(news.trailing, ft.Row)
-    until, bar = cast(ft.Column, news.trailing.controls[0]).controls
+    subtitle = _subtitle(news)
+    assert isinstance(subtitle, ft.Text) and subtitle.value == "Evening Demo Bulletin"
+    until, bar = cast(ft.Column, _trailing(news).controls[0]).controls
     stop = datetime(2026, 12, 21, 19, 0, tzinfo=UTC).astimezone()
     assert isinstance(until, ft.Text) and until.value == f"Until {stop:%H:%M}"
     assert isinstance(bar, ft.ProgressBar) and bar.value == pytest.approx(0.5)
     monkeypatch.setattr(live, "clock", lambda: T1830 + 900)
     view._show_channels()
-    news = cast(ft.ListTile, view.channels.controls[0])
-    bar = cast(ft.Column, cast(ft.Row, news.trailing).controls[0]).controls[1]
+    news = cast(ft.TextButton, view.channels.controls[0])
+    bar = cast(ft.Column, _trailing(news).controls[0]).controls[1]
     assert isinstance(bar, ft.ProgressBar) and bar.value == pytest.approx(0.75)
     monkeypatch.setattr(live, "clock", lambda: T1830 + 1800)
     view._show_channels()  # the programme has ended
-    assert cast(ft.ListTile, view.channels.controls[0]).subtitle is None
+    assert _subtitle(view.channels.controls[0]) is None
     monkeypatch.setattr(live, "clock", lambda: T1830)
-    assert isinstance(other, ft.ListTile) and other.subtitle is None
+    assert _subtitle(other) is None
     await view.guide_updated(None)  # guide turned off: rows go back to plain
-    assert all(isinstance(r, ft.ListTile) and r.subtitle is None for r in view.channels.controls)
+    assert all(_subtitle(r) is None for r in view.channels.controls)
     guide.store.close()
 
 
@@ -160,7 +171,7 @@ async def test_new_rows_get_the_guide_in_the_background(
     assert view._guide_task is not None
     await view._guide_task
     news = view.channels.controls[0]
-    assert isinstance(news, ft.ListTile) and isinstance(news.subtitle, ft.Text)
+    assert isinstance(_subtitle(news), ft.Text)
     task = view._guide_task
     view._show_channels()  # every name already looked up: no new task
     assert view._guide_task is task

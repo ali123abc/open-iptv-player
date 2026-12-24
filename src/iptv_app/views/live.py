@@ -16,8 +16,10 @@ from iptv_app.views.parts import (
     CATEGORY_HEIGHT,
     CATEGORY_WIDTH,
     category_tile,
+    focus_tile,
     search_field,
     section_header,
+    set_selected,
     skeleton_rows,
     sync_progress_fraction,
     sync_progress_text,
@@ -180,13 +182,13 @@ class LiveView(ft.Container):
 
     def _category_clicked(
         self, category_id: str
-    ) -> Callable[[ft.Event[ft.ListTile]], Awaitable[None]]:
-        async def handler(_: ft.Event[ft.ListTile]) -> None:
+    ) -> Callable[[ft.Event[ft.TextButton]], Awaitable[None]]:
+        async def handler(_: ft.Event[ft.TextButton]) -> None:
             self.search_box.value = ""
             await self._open(category_id)
             for tile, cat in zip(self.categories.controls, self.browser.sidebar(), strict=True):
-                if isinstance(tile, ft.ListTile):
-                    tile.selected = cat.category_id == category_id
+                if isinstance(tile, ft.TextButton):
+                    set_selected(tile, cat.category_id == category_id)
             self.update()
             await self.on_category_opened(category_id)
 
@@ -214,7 +216,7 @@ class LiveView(ft.Container):
             self.message.value = ""
 
     def _channel_row(self, channel: LiveChannel) -> ft.Control:
-        async def play(_: ft.Event[ft.ListTile]) -> None:
+        async def play(_: ft.Event[ft.TextButton]) -> None:
             await self.browser.record_play(channel)
             self._show_channels()  # drawn from state when the list is shown again
             await self.on_play(channel)
@@ -232,28 +234,45 @@ class LiveView(ft.Container):
         # The guide is only looked up now and then: leave out a programme that has ended.
         now = info.now if info and info.now and info.now.stop > clock() else None
         trailing = [self._progress(info)] if info and now else []
-        return ft.ListTile(
-            leading=_logo(channel),
-            title=ft.Text(
-                channel.name,
-                theme_style=ft.TextThemeStyle.TITLE_MEDIUM,
-                no_wrap=True,
-                overflow=ft.TextOverflow.ELLIPSIS,
+        title = ft.Column(
+            [
+                ft.Text(
+                    channel.name,
+                    theme_style=ft.TextThemeStyle.TITLE_MEDIUM,
+                    no_wrap=True,
+                    overflow=ft.TextOverflow.ELLIPSIS,
+                ),
+                *(
+                    [
+                        ft.Text(
+                            now.title,
+                            color=ft.Colors.ON_SURFACE_VARIANT,
+                            no_wrap=True,
+                            overflow=ft.TextOverflow.ELLIPSIS,
+                        )
+                    ]
+                    if now
+                    else []
+                ),
+            ],
+            spacing=2,
+            tight=True,
+            expand=True,
+            alignment=ft.MainAxisAlignment.CENTER,
+        )
+        return focus_tile(
+            ft.Row(
+                [
+                    _logo(channel),
+                    title,
+                    ft.Row([*trailing, *([star] if star else [])], tight=True),
+                ],
+                spacing=metrics().gap,
             ),
-            subtitle=ft.Text(
-                now.title,
-                color=ft.Colors.ON_SURFACE_VARIANT,
-                no_wrap=True,
-                overflow=ft.TextOverflow.ELLIPSIS,
-            )
-            if now
-            else None,
-            trailing=ft.Row([*trailing, *([star] if star else [])], tight=True),
+            play,
             bgcolor=ft.Colors.SURFACE_CONTAINER,
-            # A tile keeps its content at the top of a taller row, so pad it to the middle.
-            min_vertical_padding=16 if now else 27,
+            height=72 if now else 64,
             margin=ft.Margin.only(bottom=metrics().gap_small),
-            on_click=play,
         )
 
     def _progress(self, info: NowNext) -> ft.Control:
