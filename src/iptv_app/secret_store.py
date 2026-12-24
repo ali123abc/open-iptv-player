@@ -38,7 +38,11 @@ class SecretStore:
     @classmethod
     def for_page(cls, page: ft.Page) -> SecretStore:
         """Secure storage on Android, the OS keychain everywhere else."""
-        if getattr(page, "platform", None) is not ft.PagePlatform.ANDROID:
+        # A Fire TV stick reports ANDROID_TV, a phone or tablet ANDROID.
+        if getattr(page, "platform", None) not in (
+            ft.PagePlatform.ANDROID,
+            ft.PagePlatform.ANDROID_TV,
+        ):
             return cls()
         import flet_secure_storage as fss
 

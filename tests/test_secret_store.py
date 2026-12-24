@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
+import flet as ft
 import pytest
 
 from iptv_app.secret_store import SecretStore
@@ -73,3 +75,17 @@ async def test_storage_failures(storage: FakeStorage, creds: Credentials) -> Non
         await store.save_credentials(creds)
     with pytest.raises(SecretStoreError):
         await store.clear_credentials()
+
+
+@pytest.mark.parametrize(
+    ("platform", "uses_keychain"),
+    [
+        (ft.PagePlatform.WINDOWS, True),
+        (ft.PagePlatform.MACOS, True),
+        (ft.PagePlatform.ANDROID, False),
+        (ft.PagePlatform.ANDROID_TV, False),  # what a Fire TV stick reports
+    ],
+)
+def test_store_chosen_by_platform(platform: ft.PagePlatform, uses_keychain: bool) -> None:
+    page = cast(ft.Page, SimpleNamespace(platform=platform))
+    assert (SecretStore.for_page(page)._storage is None) is uses_keychain
