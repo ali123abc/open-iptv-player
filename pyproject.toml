@@ -13,6 +13,7 @@ dependencies = [
     "keyring>=25",
     "platformdirs>=4",
     "defusedxml>=0.7.1",
+    "flet-secure-storage>=1.1.4,<2",
 ]
 
 [project.scripts]

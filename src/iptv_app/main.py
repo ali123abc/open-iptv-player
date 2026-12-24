@@ -16,6 +16,7 @@ from iptv_app.global_search import GlobalSearch
 from iptv_app.guide_service import Guide, show_now_next
 from iptv_app.live_browser import LiveBrowser
 from iptv_app.playback import NextUp, OneStream
+from iptv_app.secret_store import SecretStore
 from iptv_app.theme import THEMES, apply_theme, find_theme
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
 from iptv_app.views.live import LiveView
@@ -34,14 +35,7 @@ from iptv_core.models import LiveChannel, Movie, Series
 from iptv_core.progress import ProgressStore
 from iptv_core.progress import default_path as progress_path
 from iptv_core.recents import Recents
-from iptv_core.secrets import (
-    SecretStoreError,
-    clear_credentials,
-    load_credentials,
-    load_guide_url,
-    save_credentials,
-    save_guide_url,
-)
+from iptv_core.secrets import SecretStoreError
 from iptv_core.settings import Settings, load_settings, save_settings
 from iptv_core.updates import check as check_updates
 from iptv_core.version import __version__
@@ -60,6 +54,7 @@ class App:
     def __init__(self, page: ft.Page) -> None:
         self.page = page
         self.settings: Settings = load_settings()
+        self.secrets = SecretStore.for_page(page)
         self.client: XtreamClient | None = None
         self.catalogue: Catalogue | None = None
         self.favourites: favourites.Favourites | None = None
@@ -77,7 +72,7 @@ class App:
         self.streams = OneStream()
 
     async def start(self) -> None:
-        creds = await asyncio.to_thread(load_credentials)
+        creds = await self.secrets.load_credentials()
         if creds is None:
             self.show_sign_in()
         else:
@@ -205,7 +200,7 @@ class App:
         except Exception as exc:
             log.warning("Guide unavailable: %s", type(exc).__name__)
             return
-        self.guide = Guide(store, await asyncio.to_thread(load_guide_url))
+        self.guide = Guide(store, await self.secrets.load_guide_url())
         await self._guide_to_screen()  # what is already stored shows at once
         if await self.guide.refresh_if_stale():
             await self._guide_to_screen()
@@ -216,7 +211,7 @@ class App:
 
     async def set_guide_source(self, url: str) -> None:
         try:
-            await asyncio.to_thread(save_guide_url, url)
+            await self.secrets.save_guide_url(url)
         except SecretStoreError:
             self.page.show_dialog(ft.SnackBar(ft.Text("The guide source couldn't be saved.")))
             return
@@ -440,7 +435,7 @@ class App:
 
     async def signed_in(self, creds: Credentials) -> None:
         try:
-            await asyncio.to_thread(save_credentials, creds)
+            await self.secrets.save_credentials(creds)
         except SecretStoreError:
             # Still let them in for this session; they'll be asked again next launch.
             log.warning("Could not save the account in the keychain")
@@ -451,7 +446,7 @@ class App:
 
     async def sign_out(self) -> None:
         try:
-            await asyncio.to_thread(clear_credentials)
+            await self.secrets.clear_credentials()
         except SecretStoreError:
             log.warning("Could not remove the account from the keychain")
         await self.close_account()

@@ -313,6 +313,18 @@ wheels = [
 ]
 
 [[package]]
+name = "flet-secure-storage"
+version = "1.1.4"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "flet" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/fc/4d/d4c67f0e0c2728bbb6d8832eee62bd765368589450e6d53ee920635c0ace/flet_secure_storage-1.1.4.tar.gz", hash = "sha256:9d635b91638f88c327dc6bee5b208e9a77521b8f28954461bb3dd00ba0567698", size = 16699, upload-time = "2026-11-26T20:43:30.795Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/56/16/b9afc62f32237611420e1ad908b326c20a95ffb629cf54e371990e766007/flet_secure_storage-1.1.4-py3-none-any.whl", hash = "sha256:d3ad8d4f9bc38032451dc5f9a7ff4f10621e2ff153426e14c2e6e2e5f2612e9b", size = 17397, upload-time = "2026-11-26T20:43:30.121Z" },
+]
+
+[[package]]
 name = "flet-video"
 version = "1.1.4"
 source = { registry = "https://pypi.org/simple" }
@@ -894,6 +906,7 @@ source = { editable = "." }
 dependencies = [
     { name = "defusedxml" },
     { name = "flet" },
+    { name = "flet-secure-storage" },
     { name = "flet-video" },
     { name = "httpx" },
     { name = "keyring" },
@@ -918,6 +931,7 @@ dev = [
 requires-dist = [
     { name = "defusedxml", specifier = ">=0.7.1" },
     { name = "flet", specifier = ">=1.1.4,<2" },
+    { name = "flet-secure-storage", specifier = ">=1.1.4,<2" },
     { name = "flet-video", specifier = ">=1.1.4,<2" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "keyring", specifier = ">=25" },

@@ -24,10 +24,29 @@ class SecretStoreError(Exception):
     """The OS keychain is unavailable or refused the request."""
 
 
-def save_credentials(creds: Credentials) -> None:
-    blob = json.dumps(
+def encode_account(creds: Credentials) -> str:
+    """The account as one string, the form every secret store keeps it in."""
+    return json.dumps(
         {"server_url": creds.server_url, "username": creds.username, "password": creds.password}
     )
+
+
+def decode_account(blob: str) -> Credentials | None:
+    """The account from a stored string, or None if it is unreadable."""
+    try:
+        data = json.loads(blob)
+        return Credentials(
+            server_url=str(data["server_url"]),
+            username=str(data["username"]),
+            password=str(data["password"]),
+        )
+    except (ValueError, KeyError, TypeError):
+        log.warning("Ignoring an unreadable saved account entry")
+        return None
+
+
+def save_credentials(creds: Credentials) -> None:
+    blob = encode_account(creds)
     try:
         keyring.set_password(SERVICE, ENTRY, blob)
     except KeyringError as exc:
@@ -41,18 +60,7 @@ def load_credentials() -> Credentials | None:
     except KeyringError as exc:
         log.warning("Could not read the system keychain: %s", type(exc).__name__)
         return None
-    if blob is None:
-        return None
-    try:
-        data = json.loads(blob)
-        return Credentials(
-            server_url=str(data["server_url"]),
-            username=str(data["username"]),
-            password=str(data["password"]),
-        )
-    except (ValueError, KeyError, TypeError):
-        log.warning("Ignoring an unreadable saved account entry")
-        return None
+    return None if blob is None else decode_account(blob)
 
 
 def clear_credentials() -> None:
