@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
@@ -299,7 +299,7 @@ wheels = [
 
 [[package]]
 name = "flet"
-version = "1.1.4"
+version = "1.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx", marker = "sys_platform != 'emscripten'" },
@@ -307,26 +307,26 @@ dependencies = [
     { name = "oauthlib", marker = "sys_platform != 'emscripten'" },
     { name = "repath" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/94/00/5b36a428fff1741c6e0fe0d0f468a3693214fa7660ee6d736b4050e6dc3d/flet-1.1.4.tar.gz", hash = "sha256:8d3bd112c32bad3e7688055f9c40b2fb03ae33b0bf7377d7143a8613a8de98b1", size = 633012, upload-time = "2026-11-26T20:42:45.365Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4f/ee/bcfa31e22adf8c6d04bf558ee8e96f2092b52fa5876fc52a0a48b1cb9151/flet-1.2.0.tar.gz", hash = "sha256:88e7b1dfc055ff512e424cff509f0718bdeed4cfedb53ff3a4aaeb8d58e0cd9e", size = 763264, upload-time = "2026-12-24T22:31:54.279Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2c/df/2c008cbf8a2998c59c7d7e3ed4f2f8f0640ea3a9a9f0eb6a1ac57cca2e71/flet-1.1.4-py3-none-any.whl", hash = "sha256:5b561830fe4170fca52868865f4f4206a0c57340ccdc1e5424bebcff5e7beca0", size = 667579, upload-time = "2026-11-26T20:42:43.992Z" },
+    { url = "https://files.pythonhosted.org/packages/12/c9/5d42bb96e20c353d1bc0cd25b6ebbdb1ae8258bc70be2a55dca9abc57a07/flet-1.2.0-py3-none-any.whl", hash = "sha256:d630c4aa8b645cccb37c6c2bb4cdc3b758502165a59da5687885758625796a11", size = 745244, upload-time = "2026-12-24T22:31:52.623Z" },
 ]
 
 [[package]]
 name = "flet-video"
-version = "1.1.4"
+version = "1.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "flet" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f6/01/eccf82b22f58f5d81a0263ccaf8fc0f527f4c68c7b42c3fdd0cf7af2fd15/flet_video-1.1.4.tar.gz", hash = "sha256:ae06f1e6fb5f32010baa74ed339e3deb4a80cfd521cacb71fd0b813831c98ffd", size = 24772, upload-time = "2026-11-26T20:43:36.66Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/26/ce/e179291d79e0bf1acc878ad7547088e3a0b7e784cc3646181c4d2a672dde/flet_video-1.2.0.tar.gz", hash = "sha256:b7e94043c86d3211c3d832393791bd5150c47a3ac0d6aac57efbf128325f2be4", size = 31438, upload-time = "2026-12-24T22:33:09.701Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c0/22/ff64eb75d78c6e3108f438827031e76947280aee2b8dd1d39bbe627d3b0a/flet_video-1.1.4-py3-none-any.whl", hash = "sha256:ab1c57c9afee9b65154bc5101a6791d8dd93d87f868aafd4225b63afebadcb0e", size = 26279, upload-time = "2026-11-26T20:43:35.939Z" },
+    { url = "https://files.pythonhosted.org/packages/0c/39/7e1d6e0589172fdb380439b443fb34f65bb49c9351b260edecf14f70ef9c/flet_video-1.2.0-py3-none-any.whl", hash = "sha256:3b765a6a01c88c221db590150fa29af87436927ddd9705bd3fa6169172feed06", size = 33881, upload-time = "2026-12-24T22:33:08.728Z" },
 ]
 
 [[package]]
 name = "flet-web"
-version = "1.1.4"
+version = "1.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "fastapi" },
@@ -335,9 +335,9 @@ dependencies = [
     { name = "uvicorn", extra = ["standard"] },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/55/9b/57bd72c4a001f34762a6588d9642fc65e44c66c45d0095776acef7ce1020/flet_web-1.1.4.tar.gz", hash = "sha256:84c7d436ef1619046762cea26bd319281e0ba3155f288ba82464857546225dda", size = 32547, upload-time = "2026-11-26T20:42:56.733Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bb/fa/228a454c4b998628a11eea4023b34646bcd52e5bced35601f47107243379/flet_web-1.2.0.tar.gz", hash = "sha256:37ad99fde1a27259c6c6253fb989a2125996f5f950d2cec94d403b0d3fe4b100", size = 34012, upload-time = "2026-12-24T22:32:10.168Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0f/d7/ccb015c8aaaa17026328629735fc49ffa6b12ac8fe025e6b109c4d250d96/flet_web-1.1.4-py3-none-any.whl", hash = "sha256:028eaea32478505aadcad313007631814bab28506f81d76206f3dc69f99827e8", size = 30053741, upload-time = "2026-11-26T20:42:54.812Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/71/477fb9d91992ea52f4f36fccf08df05fe8e0db289c08f74d9df33bb842b4/flet_web-1.2.0-py3-none-any.whl", hash = "sha256:01a8224d73932246ee672694d23672de0c30bf9daa76c3b5513ff9d21c014b48", size = 33396715, upload-time = "2026-12-24T22:32:08.027Z" },
 ]
 
 [[package]]
