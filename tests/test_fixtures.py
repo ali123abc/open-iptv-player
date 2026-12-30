@@ -1,0 +1,118 @@
+"""Upcoming football from guide listings: reading titles, merging channels, filtering."""
+
+from __future__ import annotations
+
+from iptv_core.epg import Programme
+from iptv_core.fixtures import read_title, upcoming
+from iptv_core.models import LiveChannel
+
+H = 3600.0
+NOW = 1_000_000.0
+A = LiveChannel(stream_id=1, name="UK | Demo Sport 1", category_id="1")
+B = LiveChannel(stream_id=2, name="UK | Demo Sport 2", category_id="1")
+C = LiveChannel(stream_id=3, name="UK | Demo News", category_id="1")
+
+
+def prog(title: str, start: float, hours: float = 2, desc: str | None = None) -> Programme:
+    return Programme("x", NOW + start * H, NOW + (start + hours) * H, title, desc)
+
+
+def test_reads_teams_and_competition() -> None:
+    assert read_title("Premier League: Northgate v Seaview") == (
+        "Northgate",
+        "Seaview",
+        "Premier League",
+    )
+    assert read_title("Northgate vs. Seaview", "Live Bundesliga football") == (
+        "Northgate",
+        "Seaview",
+        "Bundesliga",
+    )
+    assert read_title("Northgate - Seaview LIVE HD", "Soccer")[:2] == ("Northgate", "Seaview")
+    assert read_title("Football League Show") == (None, None, "Football")
+
+
+def test_merges_one_match_across_channels_and_sorts() -> None:
+    found = upcoming(
+        {
+            A.name: [
+                prog("Premier League: Northgate v Seaview", 2),
+                prog("FA Cup: Dunmore v Ashby", 1),
+            ],
+            B.name: [prog("Northgate v Seaview", 2.05, desc="Premier League football")],
+        },
+        [A, B],
+        NOW,
+        NOW + 24 * H,
+    )
+    assert [f.label for f in found] == ["Dunmore v Ashby", "Northgate v Seaview"]
+    assert [c.stream_id for c in found[1].channels] == [1, 2]
+    assert found[1].competition == "Premier League"
+
+
+def test_skips_replays_non_football_and_the_past_or_far_future() -> None:
+    found = upcoming(
+        {
+            A.name: [
+                prog("Premier League Highlights", 1),
+                prog("Premier League: Old v Game", -5, 2),
+                prog("Premier League: Far v Away", 40),
+                prog("Premier League: Lowtown v Nowhere", -1, 2),
+            ],
+            C.name: [prog("Evening News", 1)],
+        },
+        [A, C],
+        NOW,
+        NOW + 24 * H,
+    )
+    assert [f.label for f in found] == ["Lowtown v Nowhere"]
+    assert found[0].on_air(NOW) and 0.4 < found[0].progress(NOW) < 0.6
+
+
+def test_same_teams_at_different_times_stay_apart() -> None:
+    found = upcoming(
+        {
+            A.name: [prog("FA Cup: Dunmore v Ashby", 1)],
+            B.name: [prog("FA Cup: Dunmore v Ashby", 10)],
+        },
+        [A, B],
+        NOW,
+        NOW + 24 * H,
+    )
+    assert len(found) == 2
+
+
+def test_unknown_channels_are_ignored() -> None:
+    assert upcoming({"Nope": [prog("FA Cup: Dunmore v Ashby", 1)]}, [A], NOW, NOW + 24 * H) == []
+
+
+def test_highlights_are_football_recaps_one_per_title() -> None:
+    from iptv_core.fixtures import highlights
+
+    found = highlights(
+        {
+            A.name: [
+                prog("Premier League Highlights", 1),
+                prog("Premier League Highlights", 3),
+                prog("Gardening Highlights", 1),
+                prog("Premier League: Northgate v Seaview", 1),
+            ],
+            B.name: [prog("Match of the Day", 2, desc="Premier League football")],
+        },
+        [A, B],
+        NOW,
+        NOW + 24 * H,
+    )
+    assert [(h.title, h.channel.stream_id) for h in found] == [
+        ("Premier League Highlights", 1),
+        ("Match of the Day", 2),
+    ]
+
+
+def test_odd_titles_and_zero_length_slots() -> None:
+    long = "A" * 45
+    assert read_title(f"Premier League: {long} v Seaview")[:2] == (None, None)
+    assert read_title("Premier League: Northgate x Seaview")[:2] == ("Northgate", "Seaview")
+    assert read_title("Premier League: Northgate \u2013 Seaview")[:2] == ("Northgate", "Seaview")
+    found = upcoming({A.name: [prog("Premier League: A v B", 1, 0)]}, [A], NOW, NOW + H * 5)
+    assert found[0].progress(NOW + 2 * H) == 0.0

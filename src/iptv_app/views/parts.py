@@ -42,6 +42,7 @@ def side_rail(on_change: Handler) -> ft.NavigationRail:
         destinations=[
             item(ft.Icons.LIVE_TV, "Live TV"),
             item(ft.Icons.CALENDAR_VIEW_DAY, "Guide"),
+            item(ft.Icons.SPORTS_SOCCER, "Sports"),
             item(ft.Icons.MOVIE_OUTLINED, "Movies"),
             item(ft.Icons.TV, "Series"),
             item(ft.Icons.SEARCH, "Search"),

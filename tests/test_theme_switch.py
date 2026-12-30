@@ -131,6 +131,7 @@ async def test_switching_theme_with_the_real_screens_off_the_page(
     from iptv_app.views.guide import GuideView
     from iptv_app.views.live import LiveView
     from iptv_app.views.search import SearchView
+    from iptv_app.views.sports import SportsView
     from iptv_app.views.vod import VodView
     from iptv_core.cache import Catalogue
 
@@ -146,11 +147,12 @@ async def test_switching_theme_with_the_real_screens_off_the_page(
         assert [type(s) for s in app.sections] == [
             LiveView,
             GuideView,
+            SportsView,
             VodView,
             VodView,
             SearchView,
             DownloadsView,
-            type(app.sections[6]),
+            type(app.sections[7]),
         ]
         live = cast(LiveView, app.sections[0])
         assert live._started is False  # loads when its section is opened
