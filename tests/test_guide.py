@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import gzip
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -165,3 +166,27 @@ async def test_window_two_names_for_one_guide_channel_and_duplicates(store: Guid
     got = store.window(["Demo News", "UK | Demo News HD", "Demo News"], T18, T18 + 3600)
     assert list(got) == ["Demo News", "UK | Demo News HD"]
     assert got["Demo News"] == got["UK | Demo News HD"]
+
+
+async def test_a_huge_or_endless_guide_is_refused(
+    store: GuideStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iptv_core import guide as guide_module
+
+    monkeypatch.setattr(guide_module, "MAX_DOWNLOAD", 100)
+    with respx.mock:
+        respx.get(URL).respond(content=GUIDE)
+        with pytest.raises(GuideError, match="too large"):
+            await store.refresh(URL)
+    assert store.is_stale()  # nothing was stored
+    monkeypatch.setattr(guide_module, "MAX_DOWNLOAD", 10**9)
+    monkeypatch.setattr(guide_module, "DOWNLOAD_DEADLINE", 0.05)
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(1)
+        return httpx.Response(200, content=GUIDE)
+
+    with respx.mock:
+        respx.get(URL).mock(side_effect=slow)
+        with pytest.raises(GuideError, match="too long"):
+            await store.refresh(URL)

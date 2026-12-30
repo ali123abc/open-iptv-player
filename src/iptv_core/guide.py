@@ -9,11 +9,12 @@ channel or an empty store gives ``(None, None)``.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import sqlite3
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import timedelta
 from pathlib import Path
 from typing import IO, Any
@@ -28,6 +29,8 @@ APP_NAME = "open-iptv-player"
 GUIDE_TTL = timedelta(hours=6)
 KEEP_PAST = timedelta(hours=2)
 KEEP_AHEAD = timedelta(days=2)
+MAX_DOWNLOAD = 400 * 1024 * 1024  # bytes; a guide this big is not one we want
+DOWNLOAD_DEADLINE = 300.0  # seconds in all, however slowly the provider sends
 
 _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS channels (id TEXT PRIMARY KEY, names TEXT NOT NULL);"
@@ -41,6 +44,27 @@ _SCHEMA = (
 def default_path() -> Path:
     """The guide is not tied to an account, so one file serves them all."""
     return user_data_path(APP_NAME, appauthor=False, ensure_exists=True) / "guide.sqlite3"
+
+
+async def _download(client: httpx.AsyncClient, url: str, tmp: IO[bytes]) -> None:
+    for _ in range(2):  # an empty body is sent now and then: ask again once
+        tmp.seek(0)
+        tmp.truncate()
+        async with client.stream("GET", url, follow_redirects=True) as resp:
+            if resp.status_code >= 400:
+                raise GuideError(f"Guide source returned HTTP {resp.status_code}")
+            async for chunk in resp.aiter_bytes():
+                tmp.write(chunk)
+                if tmp.tell() > MAX_DOWNLOAD:
+                    raise GuideError("Guide download is too large")
+        if tmp.tell():
+            break
+
+
+@contextlib.contextmanager
+def _spool() -> Iterator[IO[bytes]]:
+    with tempfile.TemporaryFile() as tmp:
+        yield tmp
 
 
 class GuideStore:
@@ -84,19 +108,13 @@ class GuideStore:
         """
         client = http or httpx.AsyncClient(timeout=60)
         try:
-            with tempfile.TemporaryFile() as tmp:
-                for _ in range(2):
-                    tmp.seek(0)
-                    tmp.truncate()
-                    async with client.stream("GET", url, follow_redirects=True) as resp:
-                        if resp.status_code >= 400:
-                            raise GuideError(f"Guide source returned HTTP {resp.status_code}")
-                        async for chunk in resp.aiter_bytes():
-                            tmp.write(chunk)
-                    if tmp.tell():
-                        break
+            with _spool() as tmp:
+                async with asyncio.timeout(DOWNLOAD_DEADLINE):
+                    await _download(client, url, tmp)
                 tmp.seek(0)
                 await asyncio.to_thread(self._store, tmp)
+        except TimeoutError:
+            raise GuideError("Guide download took too long") from None
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             raise GuideError(f"Guide download failed: {redact(str(exc))}") from None
         except GuideError:
