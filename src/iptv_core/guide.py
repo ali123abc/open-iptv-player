@@ -13,7 +13,7 @@ import sqlite3
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import timedelta
 from pathlib import Path
 from typing import IO, Any
@@ -160,6 +160,40 @@ class GuideStore:
         if progs and progs[0].start <= at:
             return progs[0], progs[1] if len(progs) > 1 else None
         return None, progs[0] if progs else None
+
+    def window(
+        self, channel_names: Iterable[str], start: float, end: float
+    ) -> dict[str, list[Programme]]:
+        """Programmes overlapping ``[start, end)`` for each provider channel name.
+
+        Names with no guide entry, or no programme in the window, are left out. Never
+        raises: a database problem gives an empty result (rule 6).
+        """
+        if end <= start:
+            return {}
+        try:
+            by_id: dict[str, list[str]] = {}
+            for name in dict.fromkeys(channel_names):
+                channel_id = self._match(name)
+                if channel_id is not None:
+                    by_id.setdefault(channel_id, []).append(name)
+            found: dict[str, list[Programme]] = {}
+            ids = list(by_id)
+            for i in range(0, len(ids), 500):  # stay under SQLite's variable limit
+                chunk = ids[i : i + 500]
+                marks = ",".join("?" * len(chunk))
+                sql = (
+                    "SELECT channel_id, start, stop, title, description FROM programmes"  # noqa: S608
+                    f" WHERE channel_id IN ({marks}) AND stop > ? AND start < ?"
+                    " ORDER BY channel_id, start"
+                )
+                rows = self._run(sql, (*chunk, start, end))
+                for row in rows:
+                    for name in by_id[row[0]]:
+                        found.setdefault(name, []).append(Programme(*row))
+            return found
+        except sqlite3.Error:
+            return {}
 
     def _match(self, name: str) -> str | None:
         matcher = self._matcher
