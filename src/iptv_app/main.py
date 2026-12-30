@@ -19,6 +19,7 @@ from iptv_app.guide_grid import GuideGrid
 from iptv_app.guide_service import Guide, show_now_next
 from iptv_app.live_browser import RECENT, FootballRunner, LiveBrowser
 from iptv_app.playback import NextUp, OneStream
+from iptv_app.sports_service import SportsService
 from iptv_app.theme import THEMES, apply_theme, find_theme
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
 from iptv_app.views.downloads import DownloadsView
@@ -29,6 +30,7 @@ from iptv_app.views.player import PlayerView
 from iptv_app.views.search import SearchView
 from iptv_app.views.settings import SettingsView
 from iptv_app.views.sign_in import sign_in_view
+from iptv_app.views.sports import SportsView
 from iptv_app.views.vod import VodView
 from iptv_app.vod_browser import VodBrowser, VodKind
 from iptv_core import Credentials, XtreamClient, favourites
@@ -91,6 +93,7 @@ class App:
         self._update_task: asyncio.Task[None] | None = None
         self.live_view: LiveView | None = None
         self.guide_view: GuideView | None = None
+        self.sports_view: SportsView | None = None
         self.sections: list[ft.Control] = []
         self.section = ft.Container(expand=True)
         self.home: ft.Control | None = None
@@ -234,9 +237,15 @@ class App:
             on_guide_source=lambda: self.page.show_dialog(view.guide_dialog()),
         )
         self.guide_view = guide_view
+        self.sports_view = SportsView(
+            SportsService(self.catalogue, lambda: self.guide),
+            on_play=self.play_from_guide,
+            on_guide_source=lambda: self.page.show_dialog(view.guide_dialog()),
+        )
         self.sections = [
             view,
             guide_view,
+            self.sports_view,
             self._vod_view("movie"),
             self._vod_view("series"),
             search,
@@ -267,6 +276,8 @@ class App:
                 section.close()
         if self.live_view is not None:
             self.live_view.close()
+        if self.sports_view is not None:
+            self.sports_view.close()
         view = self._build_home(selected=len(self.sections) - 1)
         self.live_view = view  # its list loads when its section is opened: it is off the page now
         await self._guide_to_screen()
@@ -327,6 +338,8 @@ class App:
             await self.live_view.guide_updated(self.guide)
         if self.guide_view is not None:
             await self.guide_view.guide_updated(self.guide)
+        if self.sports_view is not None:
+            await self.sports_view.guide_updated(self.guide)
 
     async def set_guide_source(self, url: str) -> None:
         try:
@@ -379,7 +392,7 @@ class App:
         self.section.update()
         if isinstance(view, LiveView | VodView | DownloadsView):
             await view.start()
-        elif isinstance(view, GuideView):
+        elif isinstance(view, GuideView | SportsView):
             await view.open()
 
     def guide_keys_target(self) -> GuideView | None:
