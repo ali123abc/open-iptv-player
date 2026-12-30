@@ -101,6 +101,7 @@ class PlayerView(ft.Container):
         start_at: float = 0.0,
         next_up: NextUp | None = None,
         autoplay_next: bool = True,
+        mpv_options: dict[str, str] | None = None,
     ) -> None:
         self.autoplay_next = autoplay_next
         self.title = title
@@ -173,6 +174,7 @@ class PlayerView(ft.Container):
                     [heading(self.guides[1])], live, self._extras(1)
                 ),
             },
+            configuration=fv.VideoConfiguration(mpv_properties=dict(mpv_options or {})),
             on_error=self._on_error,
             on_load=self._on_load,
             on_complete=self._on_complete,
