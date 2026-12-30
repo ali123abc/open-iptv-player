@@ -88,29 +88,30 @@ def test_filters_by_day_and_competition() -> None:
 
 
 async def test_draws_hero_chips_and_cards() -> None:
-    view = make(SportsResult([fx(-1, "Live"), fx(1, "Soon")], True), [])
+    view = make(SportsResult([fx(-1, "Live"), fx(1, "Soon")], has_guide=True), [])
     await view.open()
     view.close()
-    assert view.hero.content is not None
+    assert view.banner.content is not None
     assert len(view.cards.controls) == 2
-    assert len(view.filters.controls) == 2
+    assert len(view.competitions.controls) == 2 and view.days.controls
+    assert view.upcoming.content is not None and not view.highlights_box.visible
     assert all(c.opacity == 1 for c in view.cards.controls)  # settled after sliding in
     assert view.message.value == "" and not view.add_source.visible
 
 
 async def test_empty_states() -> None:
-    view = make(SportsResult([], False), [])
+    view = make(SportsResult([], has_guide=False), [])
     await view.open()
     view.close()
     assert view.message.value == NO_GUIDE and view.add_source.visible
-    view = make(SportsResult([], True), [])
+    view = make(SportsResult([], has_guide=True), [])
     await view.open()
     view.close()
-    assert view.message.value == NOTHING and view.hero.content is None
+    assert view.message.value == NOTHING and view.banner.content is None
 
 
 async def test_tick_pulses_the_live_dot() -> None:
-    view = make(SportsResult([fx(-1, "Live")], True), [])
+    view = make(SportsResult([fx(-1, "Live")], has_guide=True), [])
     await view.open()
     view.close()
     await view.tick()
@@ -120,7 +121,7 @@ async def test_tick_pulses_the_live_dot() -> None:
 
 
 async def test_filter_click_redraws() -> None:
-    view = make(SportsResult([fx(1, "A"), fx(2, "B", "FA Cup")], True), [])
+    view = make(SportsResult([fx(1, "A"), fx(2, "B", "FA Cup")], has_guide=True), [])
     await view.open()
     view.close()
     await view._pick_comp("FA Cup")

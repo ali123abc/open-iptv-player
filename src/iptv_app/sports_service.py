@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from iptv_app.football_service import all_live_channels
 from iptv_app.guide_service import Guide
 from iptv_core.cache import Catalogue
-from iptv_core.fixtures import Fixture, upcoming
+from iptv_core.fixtures import Fixture, Highlight, highlights, upcoming
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +25,7 @@ REUSE_FOR = 60.0  # seconds a result is reused when the tab is opened again
 @dataclass
 class SportsResult:
     fixtures: list[Fixture] = field(default_factory=list)
+    highlights: list[Highlight] = field(default_factory=list)
     has_guide: bool = False  # a guide source is set at all
 
 
@@ -55,7 +56,12 @@ class SportsService:
             listings = await guide.window(
                 [c.name for c in channels], now, now + DAYS_AHEAD * 86400, ids
             )
-            result = SportsResult(upcoming(listings, channels, now, now + DAYS_AHEAD * 86400), True)
+            until = now + DAYS_AHEAD * 86400
+            result = SportsResult(
+                upcoming(listings, channels, now, until),
+                highlights(listings, channels, now, until),
+                True,
+            )
         except Exception as exc:  # rule 6
             log.warning("Sports page could not load: %s", type(exc).__name__)
             return SportsResult(has_guide=True)

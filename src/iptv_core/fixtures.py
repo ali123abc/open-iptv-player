@@ -145,3 +145,43 @@ def upcoming(
         if s.channels
     ]
     return sorted(out, key=lambda f: (f.start, f.label))
+
+
+HIGHLIGHT = re.compile(
+    r"\b(?:highlights?|goals|recap|round-?up|match of the day|best of|replay)\b", re.IGNORECASE
+)
+
+
+@dataclass(frozen=True)
+class Highlight:
+    title: str
+    start: float
+    stop: float
+    channel: LiveChannel
+
+
+def highlights(
+    listings: Mapping[str, Iterable[Programme]],
+    channels: Iterable[LiveChannel],
+    at: float,
+    until: float,
+    limit: int = 6,
+) -> list[Highlight]:
+    """Football highlights and recap programmes on air or coming up, one per title."""
+    by_name: dict[str, LiveChannel] = {}
+    for ch in channels:
+        by_name.setdefault(ch.name, ch)
+    found: dict[str, Highlight] = {}
+    for name, progs in listings.items():
+        channel = by_name.get(name)
+        for prog in progs:
+            if channel is None or prog.stop <= at or prog.start >= until:
+                continue
+            if not HIGHLIGHT.search(prog.title):
+                continue
+            if not FOOTBALL.search(f"{prog.title} {prog.description or ''}"):
+                continue
+            key = re.sub(r"[^a-z0-9]+", "", prog.title.lower())
+            if key not in found or prog.start < found[key].start:
+                found[key] = Highlight(prog.title, prog.start, prog.stop, channel)
+    return sorted(found.values(), key=lambda h: h.start)[:limit]

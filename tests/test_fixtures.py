@@ -84,3 +84,26 @@ def test_same_teams_at_different_times_stay_apart() -> None:
 
 def test_unknown_channels_are_ignored() -> None:
     assert upcoming({"Nope": [prog("FA Cup: Dunmore v Ashby", 1)]}, [A], NOW, NOW + 24 * H) == []
+
+
+def test_highlights_are_football_recaps_one_per_title() -> None:
+    from iptv_core.fixtures import highlights
+
+    found = highlights(
+        {
+            A.name: [
+                prog("Premier League Highlights", 1),
+                prog("Premier League Highlights", 3),
+                prog("Gardening Highlights", 1),
+                prog("Premier League: Northgate v Seaview", 1),
+            ],
+            B.name: [prog("Match of the Day", 2, desc="Premier League football")],
+        },
+        [A, B],
+        NOW,
+        NOW + 24 * H,
+    )
+    assert [(h.title, h.channel.stream_id) for h in found] == [
+        ("Premier League Highlights", 1),
+        ("Match of the Day", 2),
+    ]
