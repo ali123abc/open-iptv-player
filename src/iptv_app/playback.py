@@ -63,6 +63,24 @@ class OneStream:
             log.warning("Releasing the previous stream failed: %s", redact(str(exc)))
 
 
+# Seconds to wait before each retry of a live stream; the first is not short because
+# providers free the old connection slowly.
+RECONNECT_DELAYS = (2.0, 3.0, 5.0, 8.0, 15.0)
+STALL_SECS = 20.0  # a live picture that has not moved this long counts as dropped
+STABLE_SECS = 60.0  # a stream that plays this long clears the retry count
+# ffmpeg's own reconnect (inside mpv) mends short network blips without a new player.
+LIVE_MPV_OPTIONS = {
+    "stream-lavf-o": "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,"
+    "reconnect_delay_max=5",
+    "network-timeout": "15",
+}
+
+
+def reconnect_delay(retries: int) -> float | None:
+    """Seconds to wait before retry number ``retries`` (0-based), or None to give up."""
+    return RECONNECT_DELAYS[retries] if 0 <= retries < len(RECONNECT_DELAYS) else None
+
+
 CONNECTION_HINT = (
     " If the channel works elsewhere, another device may be using your connection: "
     "most lines allow only one stream at a time."
