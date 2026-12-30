@@ -65,5 +65,6 @@ class SportsService:
         except Exception as exc:  # rule 6
             log.warning("Sports page could not load: %s", type(exc).__name__)
             return SportsResult(has_guide=True)
-        self._last = (now, result)
+        if result.fixtures or result.highlights:  # an empty answer may be a failed lookup
+            self._last = (now, result)
         return result

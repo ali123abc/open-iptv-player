@@ -107,3 +107,12 @@ def test_highlights_are_football_recaps_one_per_title() -> None:
         ("Premier League Highlights", 1),
         ("Match of the Day", 2),
     ]
+
+
+def test_odd_titles_and_zero_length_slots() -> None:
+    long = "A" * 45
+    assert read_title(f"Premier League: {long} v Seaview")[:2] == (None, None)
+    assert read_title("Premier League: Northgate x Seaview")[:2] == ("Northgate", "Seaview")
+    assert read_title("Premier League: Northgate \u2013 Seaview")[:2] == ("Northgate", "Seaview")
+    found = upcoming({A.name: [prog("Premier League: A v B", 1, 0)]}, [A], NOW, NOW + H * 5)
+    assert found[0].progress(NOW + 2 * H) == 0.0
