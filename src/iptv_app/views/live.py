@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 import flet as ft
 
 from iptv_app.guide_service import Guide, NowNext, clock_time
-from iptv_app.live_browser import FAVOURITES, RECENT, LiveBrowser
+from iptv_app.live_browser import FAVOURITES, FOOTBALL, RECENT, LiveBrowser
 from iptv_app.theme import metrics
 from iptv_app.views.parts import (
     CATEGORY_HEIGHT,
@@ -52,7 +52,11 @@ def _logo(channel: LiveChannel) -> ft.Control:
     )
 
 
-OWN_ICONS = {FAVOURITES: ft.Icons.STAR, RECENT: ft.Icons.HISTORY}
+OWN_ICONS = {
+    FAVOURITES: ft.Icons.STAR,
+    RECENT: ft.Icons.HISTORY,
+    FOOTBALL: ft.Icons.SPORTS_SOCCER,
+}
 
 
 class LiveView(ft.Container):
@@ -77,6 +81,7 @@ class LiveView(ft.Container):
         self.on_category_opened = on_category_opened
         self.start_category = start_category
         self._search_task: asyncio.Task[None] | None = None
+        self._football_task: asyncio.Task[None] | None = None
         self._started = False
 
         self.categories = ft.ListView(item_extent=CATEGORY_HEIGHT, expand=True)
@@ -118,7 +123,7 @@ class LiveView(ft.Container):
 
     def close(self) -> None:
         """Stop background work when this view is replaced, e.g. by a theme change."""
-        for task in (self._guide_task, self._search_task):
+        for task in (self._guide_task, self._search_task, self._football_task):
             if task:
                 task.cancel()
 
@@ -219,8 +224,31 @@ class LiveView(ft.Container):
         return handler
 
     async def _open(self, category_id: str) -> None:
+        await self.stop_football()
         await self.browser.open_category(category_id)
+        if category_id == FOOTBALL:
+            self._football_task = asyncio.create_task(self._scan_football())
         self._show_channels()
+
+    async def stop_football(self) -> None:
+        """Cancel a running check and wait for its stream to close (one stream per line)."""
+        task = self._football_task
+        if task and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            if self.browser.category_id == FOOTBALL:
+                self.browser.football_note = "Check stopped. Open Football now again to retry."
+                self._show_channels()
+                with contextlib.suppress(RuntimeError):  # not on screen
+                    self.update()
+
+    async def _scan_football(self) -> None:
+        def changed() -> None:
+            self._show_channels()
+            with contextlib.suppress(RuntimeError):  # not on screen
+                self.update()
+
+        await self.browser.scan_football(changed)
 
     def _show_channels(self) -> None:
         rows: list[ft.Control] = [self._channel_row(c) for c in self.browser.channels]
@@ -229,9 +257,11 @@ class LiveView(ft.Container):
         self.channels.controls = rows
         self.clear.visible = bool(self.search_box.value) and not self.browser.channels
         self._want_guide()
-        hints = (NO_MATCH, NO_FAVOURITES, NO_RECENT)
+        hints = (NO_MATCH, NO_FAVOURITES, NO_RECENT)  # football's note is set every time
         if self.search_box.value and not self.browser.channels:
             self.message.value = NO_MATCH
+        elif self.browser.category_id == FOOTBALL:
+            self.message.value = self.browser.football_note
         elif self.browser.category_id == FAVOURITES and not self.browser.channels:
             self.message.value = NO_FAVOURITES
         elif self.browser.category_id == RECENT and not self.browser.channels:

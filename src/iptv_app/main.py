@@ -13,10 +13,11 @@ import flet as ft
 import httpx
 
 from iptv_app.detail import MovieDetail, SeriesDetail
+from iptv_app.football_service import FootballNow
 from iptv_app.global_search import GlobalSearch
 from iptv_app.guide_grid import GuideGrid
 from iptv_app.guide_service import Guide, show_now_next
-from iptv_app.live_browser import RECENT, LiveBrowser
+from iptv_app.live_browser import RECENT, FootballRunner, LiveBrowser
 from iptv_app.playback import NextUp, OneStream
 from iptv_app.theme import THEMES, apply_theme, find_theme
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
@@ -36,6 +37,7 @@ from iptv_core.downloads import Download, DownloadManager, DownloadStore
 from iptv_core.downloads import default_db_path as downloads_db_path
 from iptv_core.downloads import default_folder as downloads_folder
 from iptv_core.filters import CatalogueFilter
+from iptv_core.football import LiveChecker, stream_is_live
 from iptv_core.guide import GuideStore
 from iptv_core.languages import is_known, mpv_language_options
 from iptv_core.models import Episode, LiveChannel, Movie, Series
@@ -65,6 +67,9 @@ def episode_note(item: Movie | Series, title: str) -> str | None:
 
 
 class App:
+    live_view: LiveView | None = None  # class defaults: tests build App without __init__
+    _football: FootballNow | None = None
+    _football_http: httpx.AsyncClient | None = None
     downloads: DownloadManager | None = None  # class default: tests build App without __init__
 
     def __init__(self, page: ft.Page) -> None:
@@ -78,6 +83,8 @@ class App:
         self.progress: ProgressStore | None = None
         self._downloads_store: DownloadStore | None = None
         self._downloads_http: httpx.AsyncClient | None = None
+        self._football: FootballNow | None = None
+        self._football_http: httpx.AsyncClient | None = None
         self.downloads_view: DownloadsView | None = None
         self._refresh_task: asyncio.Task[None] | None = None
         self._guide_task: asyncio.Task[None] | None = None
@@ -136,6 +143,7 @@ class App:
             url_for,
             self._downloads_http,
             on_change=self._downloads_changed,
+            before_transfer=self._stop_football,
         )
         await self.downloads.resume()  # carry on with what was queued last time
 
@@ -166,6 +174,25 @@ class App:
     async def _added_to_downloads(self) -> None:
         self.page.show_dialog(ft.SnackBar(ft.Text("Added to Downloads.")))
 
+    def _football_runner(self) -> FootballRunner:
+        """ "Football now". One checker for the session, so test results are remembered."""
+        assert self.catalogue is not None and self.client is not None
+        client = self.client
+        if self._football is None:
+            self._football_http = http = httpx.AsyncClient(timeout=httpx.Timeout(10.0))
+
+            def idle() -> bool:
+                busy = self.downloads is not None and self.downloads.busy
+                return self.streams.current is None and not busy
+
+            checker = LiveChecker(
+                lambda url: stream_is_live(http, url),
+                idle,
+                lambda c: client.live_url(c.stream_id, self.settings.live_format),
+            )
+            self._football = FootballNow(self.catalogue, lambda: self.guide, checker)
+        return self._football.run
+
     def _build_home(self, selected: int = 0) -> LiveView:
         """The rail and every section, in the theme in use. Rebuilt when the theme changes."""
         assert self.catalogue is not None and self.client is not None
@@ -176,6 +203,7 @@ class App:
                 favourites=self.favourites,
                 recents=self.recents,
                 hidden=self._hidden("live"),
+                football=self._football_runner(),
             ),
             on_play=self.play_channel,
             on_category_opened=self.category_remembered("live"),
@@ -373,7 +401,12 @@ class App:
                 hidden.pop(category_id, None)
         await self.save_settings_now()
 
+    async def _stop_football(self) -> None:
+        if self.live_view is not None:
+            await self.live_view.stop_football()
+
     async def _section_changed(self, e: ft.Event[ft.NavigationRail]) -> None:
+        await self._stop_football()  # a test stream must not outlast the Live TV screen
         index = e.control.selected_index or 0
         view = self.sections[index]
         self.section.content = view
@@ -533,6 +566,8 @@ class App:
         next_up: NextUp | None = None,
     ) -> None:
         self._stop_player_guide()  # a line still on its way belongs to the old stream
+        if self.live_view is not None:
+            await self.live_view.stop_football()  # its test stream must close first
         offline = await self._offline_file(key)
         url = offline or url
         if self.downloads is not None and offline is None:
@@ -625,6 +660,11 @@ class App:
         if self._downloads_http is not None:
             await self._downloads_http.aclose()
             self._downloads_http = None
+        if self.live_view is not None:
+            await self.live_view.stop_football()
+        if self._football_http is not None:
+            await self._football_http.aclose()
+        self._football = self._football_http = None
         if self._downloads_store is not None:
             self._downloads_store.close()
             self._downloads_store = None

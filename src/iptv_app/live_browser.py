@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+from iptv_app.football_service import CHECKING, FootballResult, checking_note
 from iptv_core import AuthError, XtreamClient, XtreamError
 from iptv_core.cache import Catalogue, SyncProgress
 from iptv_core.favourites import Favourites
@@ -20,6 +21,10 @@ PAGE_SIZE = 300
 SEARCH_LIMIT = 200
 FAVOURITES = "favourites"  # pseudo category ids; provider ids are numeric
 RECENT = "recent"
+FOOTBALL = "football"
+FootballRunner = Callable[
+    [Callable[[LiveChannel], None], Callable[[int], None]], Awaitable["FootballResult"]
+]
 
 
 @dataclass
@@ -36,6 +41,8 @@ class LiveBrowser:
     recents: Recents | None = None
     hidden: dict[str, str] = field(default_factory=dict)
     """Categories the user hid (id to name). Shared with the saved settings."""
+    football: FootballRunner | None = None
+    football_note: str = ""
 
     async def load_categories(self) -> None:
         self.categories = await self.catalogue.categories("live")
@@ -45,6 +52,8 @@ class LiveBrowser:
     def sidebar(self) -> list[Category]:
         """The categories to list: Favourites and Recent first (when kept), then the provider's."""
         own = []
+        if self.football is not None:
+            own.append(Category(category_id=FOOTBALL, category_name="Football now"))
         if self.favourites is not None:
             own.append(Category(category_id=FAVOURITES, category_name="Favourites"))
         if self.recents is not None:
@@ -126,6 +135,9 @@ class LiveBrowser:
                 self.channels = [c for c in items if isinstance(c, LiveChannel)]
             self.has_more = False
             return
+        if self.category_id == FOOTBALL:
+            self.has_more = False  # filled by scan_football, as each channel is confirmed
+            return
         if self.category_id == RECENT:
             if self.recents and not self.channels:
                 self.channels = await self.recents.channels()
@@ -136,6 +148,26 @@ class LiveBrowser:
         )
         self.has_more = len(page) > PAGE_SIZE
         self.channels += [c for c in page[:PAGE_SIZE] if isinstance(c, LiveChannel)]
+
+    async def scan_football(self, on_change: Callable[[], None]) -> None:
+        """Fill the list with channels showing football now, each shown as it is confirmed."""
+        if self.football is None:
+            return
+        self.channels = []
+        self.football_note = CHECKING
+
+        def found(channel: LiveChannel) -> None:
+            if self.category_id == FOOTBALL and not self.searching:
+                self.channels.append(channel)
+                on_change()
+
+        def left(count: int) -> None:
+            self.football_note = checking_note(count)
+            on_change()
+
+        result = await self.football(found, left)
+        self.football_note = result.note()
+        on_change()
 
     async def search(self, text: str) -> None:
         """Replace the channel list with matches; empty text goes back to the category."""
