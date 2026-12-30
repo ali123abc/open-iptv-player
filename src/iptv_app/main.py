@@ -16,6 +16,7 @@ from iptv_app.detail import MovieDetail, SeriesDetail
 from iptv_app.global_search import GlobalSearch
 from iptv_app.guide_service import Guide, show_now_next
 from iptv_app.live_browser import LiveBrowser
+from iptv_app.movies_home import MoviesHome
 from iptv_app.playback import NextUp, OneStream
 from iptv_app.theme import THEMES, apply_theme, find_theme
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
@@ -320,6 +321,7 @@ class App:
             on_category_opened=self.category_remembered(kind),
             start_category=self.settings.last_category.get(kind),
             on_resume=self.resume_title,
+            home=MoviesHome(browser) if kind == "movie" else None,
         )
 
     async def _section_changed(self, e: ft.Event[ft.NavigationRail]) -> None:

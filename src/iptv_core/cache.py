@@ -146,6 +146,26 @@ class Catalogue:
         )
         return [self._to_item(kind, r) for r in rows]
 
+    async def ranked_movies(
+        self, order: Literal["added", "rating"], limit: int = 120, offset: int = 0
+    ) -> list[Movie]:
+        """Movies across all categories: newest added first, or best rated first.
+
+        Only the top ``limit`` rows are built, never the whole catalogue (rule 3). Ratings
+        outside 1-10 are provider noise and are skipped; titles without a poster come last.
+        """
+        if order == "added":
+            where, by = "CAST(added AS INTEGER) > 0", "CAST(added AS INTEGER) DESC"
+        else:
+            where = "CAST(rating AS REAL) BETWEEN 1 AND 10"
+            by = "CAST(rating AS REAL) DESC, CAST(added AS INTEGER) DESC"
+        rows = await self._query(
+            f"SELECT * FROM movies WHERE {where} GROUP BY stream_id"
+            f" ORDER BY (stream_icon IS NULL OR stream_icon = ''), {by} LIMIT ? OFFSET ?",
+            (limit, offset),
+        )
+        return [m for m in (self._to_item("movie", r) for r in rows) if isinstance(m, Movie)]
+
     async def search(self, text: str, kinds: Iterable[Kind] = KINDS, limit: int = 50) -> list[Item]:
         """Best matches first. Every word in ``text`` must prefix-match a word in the name."""
         query = _fts_query(text)
