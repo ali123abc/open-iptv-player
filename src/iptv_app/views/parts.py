@@ -40,6 +40,7 @@ def side_rail(on_change: Handler) -> ft.NavigationRail:
             item(ft.Icons.MOVIE_OUTLINED, "Movies"),
             item(ft.Icons.TV, "Series"),
             item(ft.Icons.SEARCH, "Search"),
+            item(ft.Icons.DOWNLOAD_OUTLINED, "Downloads"),
             item(ft.Icons.SETTINGS_OUTLINED, "Settings"),
         ],
         on_change=on_change,

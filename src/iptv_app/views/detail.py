@@ -16,6 +16,8 @@ from iptv_core.progress import Progress, ProgressStore, episode_key, movie_key
 # (title, url), plus key=, start= and next_up= when they apply
 Play = Callable[..., Awaitable[None]]
 Back = Callable[[], Awaitable[None]]
+Download = Callable[[], Awaitable[None]]
+EpisodeDownload = Callable[[Episode], Awaitable[None]]
 Star = Callable[[], Awaitable[bool]]  # toggles; returns whether it is a favourite now
 
 
@@ -202,10 +204,12 @@ class MovieDetailView(_DetailView):
         on_play: Play,
         on_back: Back,
         progress: ProgressStore | None = None,
+        on_download: Download | None = None,
     ) -> None:
         super().__init__(detail.movie.name, on_back)
         self.detail = detail
         self.on_play = on_play
+        self.on_download = on_download
         self.store = progress
         self.saved: Progress | None = None
 
@@ -222,10 +226,27 @@ class MovieDetailView(_DetailView):
         self.start_over_button = ft.OutlinedButton(
             "Start over", icon=ft.Icons.REPLAY, on_click=start_over, visible=False, height=48
         )
+        self.download_button = ft.OutlinedButton(
+            "Download",
+            icon=ft.Icons.DOWNLOAD,
+            on_click=self._download,
+            visible=on_download is not None,
+            height=48,
+        )
         self.actions.controls = [self._buttons()]
 
+    async def _download(self, _: ft.Event[ft.OutlinedButton]) -> None:
+        if self.on_download is not None:
+            await self.on_download()
+            self.download_button.content = "Added to Downloads"
+            self.download_button.disabled = True
+            self._redraw()
+
     def _buttons(self) -> ft.Control:
-        return ft.Row([self.play_button, self.start_over_button], spacing=metrics().gap_small)
+        return ft.Row(
+            [self.play_button, self.start_over_button, self.download_button],
+            spacing=metrics().gap_small,
+        )
 
     async def refresh_progress(self) -> None:
         """Relabel Play as Resume when a saved position exists."""
@@ -279,10 +300,12 @@ class SeriesDetailView(_DetailView):
         on_play: Play,
         on_back: Back,
         progress: ProgressStore | None = None,
+        on_download: EpisodeDownload | None = None,
     ) -> None:
         super().__init__(detail.series.name, on_back)
         self.detail = detail
         self.on_play = on_play
+        self.on_download = on_download
         self.store = progress
         self.saved: dict[str, Progress] = {}
         self.seasons = ft.Dropdown(
@@ -344,6 +367,21 @@ class SeriesDetailView(_DetailView):
         async def start_over(_: ft.Event[ft.IconButton]) -> None:
             await play(_, from_start=True)
 
+        async def download(e: ft.Event[ft.IconButton]) -> None:
+            if self.on_download is not None:
+                await self.on_download(episode)
+                e.control.icon = ft.Icons.DOWNLOAD_DONE
+                e.control.tooltip = "Added to Downloads"
+                e.control.disabled = True
+                e.control.update()
+
+        buttons: list[ft.Control] = []
+        if saved is not None:
+            buttons.append(
+                ft.IconButton(ft.Icons.REPLAY, tooltip="Start over", on_click=start_over)
+            )
+        if self.on_download is not None:
+            buttons.append(ft.IconButton(ft.Icons.DOWNLOAD, tooltip="Download", on_click=download))
         length = format_duration(episode.duration_secs)
         if saved is not None:
             resume = f"Resume from {format_clock(saved.position)}"
@@ -359,11 +397,7 @@ class SeriesDetailView(_DetailView):
             bgcolor=ft.Colors.SURFACE_CONTAINER,
             margin=ft.Margin.only(bottom=metrics().gap_small),
             subtitle=ft.Text(length) if length else None,
-            trailing=(
-                ft.IconButton(ft.Icons.REPLAY, tooltip="Start over", on_click=start_over)
-                if saved is not None
-                else None
-            ),
+            trailing=ft.Row(buttons, tight=True) if buttons else None,
             on_click=play,
         )
 
