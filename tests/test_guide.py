@@ -118,3 +118,50 @@ async def test_bad_url_raises_guide_error(store: GuideStore) -> None:
             "https://guide.example.invalid/\x00?username=demo_user&password=demo_pass"
         )
     assert "demo_pass" not in str(err.value)
+
+
+async def _loaded(store: GuideStore) -> None:
+    with respx.mock:
+        respx.get(URL).respond(content=GUIDE)
+        await store.refresh(URL)
+
+
+async def test_window_groups_programmes_per_channel(store: GuideStore) -> None:
+    await _loaded(store)
+    got = store.window(["UK | Demo News HD", "Odd", "Unknown"], T18, T18 + 2 * 3600)
+    assert list(got) == ["UK | Demo News HD", "Odd"]  # unmatched names are left out
+    assert [p.title for p in got["UK | Demo News HD"]] == ["Evening Demo Bulletin", "Demo Weather"]
+    assert [p.title for p in got["Odd"]] == ["Demo Match"]
+
+
+async def test_window_edges_overlap_but_do_not_touch(store: GuideStore) -> None:
+    await _loaded(store)
+    bulletin_end, weather_end = T18 + 3600, T18 + 5400
+    titles = lambda a, b: [p.title for p in store.window(["Demo News"], a, b).get("Demo News", [])]  # noqa: E731
+    assert titles(bulletin_end - 1, bulletin_end + 1) == ["Evening Demo Bulletin", "Demo Weather"]
+    assert titles(bulletin_end, weather_end) == ["Demo Weather"]  # stop == start: no overlap
+    assert titles(T18 - 600, T18) == []  # window ends exactly at the first start
+    assert titles(weather_end, weather_end + 3600) == []
+
+
+async def test_window_bad_input_and_empty_store(store: GuideStore) -> None:
+    assert store.window(["Demo News"], T18, T18 + 3600) == {}  # empty store
+    await _loaded(store)
+    assert store.window(["Demo News"], T18 + 10, T18) == {}  # reversed window
+    assert store.window([], T18, T18 + 3600) == {}
+    # the "Broken time" and untitled programmes were dropped at parse time
+    got = store.window(["Demo Sport"], T18, T18 + 6 * 3600)
+    assert [p.title for p in got["Demo Sport"]] == ["Demo Match"]
+
+
+async def test_window_never_raises_when_the_database_fails(store: GuideStore) -> None:
+    await _loaded(store)
+    store.close()
+    assert store.window(["Demo News"], T18, T18 + 3600) == {}
+
+
+async def test_window_two_names_for_one_guide_channel_and_duplicates(store: GuideStore) -> None:
+    await _loaded(store)
+    got = store.window(["Demo News", "UK | Demo News HD", "Demo News"], T18, T18 + 3600)
+    assert list(got) == ["Demo News", "UK | Demo News HD"]
+    assert got["Demo News"] == got["UK | Demo News HD"]
