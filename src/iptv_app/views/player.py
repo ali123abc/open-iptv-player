@@ -12,7 +12,13 @@ from typing import Any
 import flet as ft
 import flet_video as fv  # type: ignore[import-untyped]
 
-from iptv_app.playback import NextUp, friendly_error
+from iptv_app.playback import (
+    STABLE_SECS,
+    STALL_SECS,
+    NextUp,
+    friendly_error,
+    reconnect_delay,
+)
 from iptv_app.player_keys import (
     SKIP_BACK,
     SKIP_FORWARD,
@@ -102,7 +108,14 @@ class PlayerView(ft.Container):
         next_up: NextUp | None = None,
         autoplay_next: bool = True,
         mpv_options: dict[str, str] | None = None,
+        on_drop: Callable[[int], Awaitable[None]] | None = None,
+        retries: int = 0,
     ) -> None:
+        # Live only: ``on_drop(n)`` opens the same channel again as retry n.
+        self._on_drop = on_drop if live else None
+        self.retries = retries
+        self._watchdog: asyncio.Task[None] | None = None
+        self._dropping = False
         self.autoplay_next = autoplay_next
         self.title = title
         self.next_up = next_up
@@ -265,6 +278,9 @@ class PlayerView(ft.Container):
         """
         if str(e.data).lower() != "true":
             return
+        if self._on_drop is not None:
+            self._start_drop("The stream ended.")
+            return
         if self.next_up is None or not self.autoplay_next or self._countdown is not None:
             return  # with autoplay off, the Next button is still there
         self.video.fullscreen = False  # the card sits in the window, not over full screen
@@ -387,10 +403,10 @@ class PlayerView(ft.Container):
     async def release(self) -> None:
         """Stop playback and drop the native player so the server connection closes."""
         self._cancel_countdown()
-        for task in (self._saver, self._resumer):
+        for task in (self._saver, self._resumer, self._watchdog):
             if task is not None:
                 task.cancel()
-        self._saver = self._resumer = None
+        self._saver = self._resumer = self._watchdog = None
         await self.save_position()
         try:
             await self.video.stop()
@@ -401,12 +417,69 @@ class PlayerView(ft.Container):
                 self.update()
 
     def _on_error(self, e: ft.Event[fv.Video]) -> None:
-        self.error.value = friendly_error(str(e.data) if e.data is not None else None)
+        message = friendly_error(str(e.data) if e.data is not None else None)
+        if self._on_drop is not None and self._start_drop(message):
+            return
+        self._show_error(message)
+
+    def _show_error(self, message: str) -> None:
+        self.error.value = message
         self.error_card.visible = True
-        self.error_card.update()
+        with contextlib.suppress(RuntimeError):  # not on screen
+            self.error_card.update()
+
+    def _start_drop(self, message: str) -> bool:
+        """A live stream stopped: reopen it after a short wait, or show why it can't be.
+
+        Returns False once the retries are used up, so the caller shows the error instead.
+        """
+        if self._dropping:
+            return True
+        delay = reconnect_delay(self.retries)
+        if delay is None:
+            self._dropping = True
+            self._show_error(f"{message} It dropped too many times to keep trying.")
+            return True
+        self._dropping = True
+        log.warning("Live stream dropped; reconnecting in %.0f s (try %d)", delay, self.retries + 1)
+        self._show_error("The stream dropped. Reconnecting\u2026")
+        asyncio.create_task(self._reconnect(delay))  # noqa: RUF006 - ends with the player
+        return True
+
+    async def _reconnect(self, delay: float) -> None:
+        await asyncio.sleep(delay)
+        if self._on_drop is None or self.content is None:
+            return  # the player was released while waiting
+        try:
+            await self._on_drop(self.retries + 1)
+        except Exception as exc:
+            log.warning("Reconnect failed: %s", type(exc).__name__)
+
+    async def _watch(self) -> None:
+        """Catch a live picture that froze without an error: no movement for STALL_SECS."""
+        last, since, stable = -1.0, time.monotonic(), time.monotonic()
+        while True:
+            await asyncio.sleep(3)
+            try:
+                position = (await self.video.get_current_position()).in_milliseconds / 1000
+                playing = await self.video.is_playing()
+            except Exception as exc:  # not ready yet
+                log.debug("Live watch skipped: %s", type(exc).__name__)
+                continue
+            now = time.monotonic()
+            if not playing or position != last:
+                last, since = position, now
+                if playing and now - stable >= STABLE_SECS:
+                    self.retries = 0  # it holds: a later drop starts the count again
+                continue
+            stable = now
+            if now - since >= STALL_SECS and not self._dropping and self._start_drop("Frozen."):
+                return
 
     async def _on_load(self, _: ft.Event[fv.Video]) -> None:
         log.info("Player ready after %.2fs", time.monotonic() - self._started)
+        if self._on_drop is not None and self._watchdog is None:
+            self._watchdog = asyncio.create_task(self._watch())
         if self._progress is None:
             return
         if self._start_at > 0 and self._resumer is None:

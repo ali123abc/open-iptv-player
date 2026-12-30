@@ -13,6 +13,7 @@ import respx
 
 from conftest import load
 from iptv_app.detail import MovieDetail, SeriesDetail, format_clock
+from iptv_app.playback import LIVE_MPV_OPTIONS
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
 from iptv_app.views.player import PlayerView
 from iptv_core import XtreamClient
@@ -228,5 +229,5 @@ async def test_app_gives_films_the_preferred_languages_but_not_live(
     film = cast(PlayerView, shown[-1])
     assert film.video.configuration.mpv_properties == {"alang": "fre,fra,fr", "sid": "no"}
     await app.play("Demo News", URL, live=True)
-    assert cast(PlayerView, shown[-1]).video.configuration.mpv_properties == {}
+    assert cast(PlayerView, shown[-1]).video.configuration.mpv_properties == LIVE_MPV_OPTIONS
     store.close()
