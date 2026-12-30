@@ -116,3 +116,26 @@ def test_odd_titles_and_zero_length_slots() -> None:
     assert read_title("Premier League: Northgate \u2013 Seaview")[:2] == ("Northgate", "Seaview")
     found = upcoming({A.name: [prog("Premier League: A v B", 1, 0)]}, [A], NOW, NOW + H * 5)
     assert found[0].progress(NOW + 2 * H) == 0.0
+
+
+def test_team_channels_find_club_channels_and_their_next_match() -> None:
+    from iptv_core.fixtures import team_channels, team_key
+
+    assert team_key("UK | Aston Villa TV HD") == team_key("Aston Villa FC") == "astonvilla"
+    villa = LiveChannel(stream_id=9, name="UK | Aston Villa TV HD", category_id="2")
+    other = LiveChannel(stream_id=10, name="Demo Film", category_id="2")
+    fixtures = upcoming(
+        {
+            A.name: [
+                prog("Premier League: Aston Villa v Seaview", 30),
+                prog("Premier League: Northgate v Aston Villa", 3),
+            ]
+        },
+        [A],
+        NOW,
+        NOW + 48 * H,
+    )
+    found = team_channels([villa, other, A], fixtures, NOW)
+    assert [(t.team, t.channel.stream_id) for t in found] == [("Aston Villa", 9)]
+    assert found[0].next_match is not None and found[0].next_match.start == NOW + 3 * H
+    assert team_channels([villa], fixtures, NOW + 100 * H) == []
