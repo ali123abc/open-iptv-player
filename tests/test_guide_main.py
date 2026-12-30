@@ -1,0 +1,83 @@
+"""How the app hands the Guide tab its keys, plays from it and opens it."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any, cast
+
+import flet as ft
+
+from iptv_app.live_browser import RECENT
+from iptv_app.main import App
+from iptv_app.views.guide import GuideView
+from iptv_core.models import LiveChannel
+
+CH = LiveChannel(stream_id=1, name="Demo News", category_id="1")
+
+
+class FakeGuideView(GuideView):
+    def __init__(self) -> None:  # no widgets needed here
+        self.opened = 0
+
+    async def open(self) -> None:
+        self.opened += 1
+
+
+def _app(category: str | None = "1") -> tuple[App, list[str]]:
+    calls: list[str] = []
+    page = cast(ft.Page, SimpleNamespace(controls=[], theme_mode=None))
+    app = App(page)
+
+    class Browser:
+        category_id = category
+
+        async def record_play(self, channel: LiveChannel) -> None:
+            calls.append("record")
+
+    async def play_channel(channel: LiveChannel) -> None:
+        calls.append("play")
+
+    app.live_view = cast(Any, SimpleNamespace(browser=Browser()))
+    app.play_channel = play_channel  # type: ignore[method-assign]
+    return app, calls
+
+
+async def test_play_from_guide_records_then_plays() -> None:
+    app, calls = _app()
+    await app.play_from_guide(CH)
+    assert calls == ["record", "play"]
+    recent, calls = _app(RECENT)
+    await recent.play_from_guide(CH)  # Recent would be reshuffled under the grid
+    assert calls == ["play"]
+    none, calls = _app()
+    none.live_view = None
+    await none.play_from_guide(CH)
+    assert calls == ["play"]
+
+
+def test_keys_go_to_the_guide_only_while_it_is_showing() -> None:
+    app, _ = _app()
+    view = FakeGuideView()
+    other = ft.Container()
+    app.guide_view, app.home = view, cast(ft.Control, object())
+    page = cast(Any, app.page)
+    app.section = ft.Container(view)
+    page.controls = [app.home]
+    assert app.guide_keys_target() is view
+    app.section.content = other  # Settings, Search, Movies…
+    assert app.guide_keys_target() is None
+    app.section.content = view
+    page.controls = [object()]  # a player or detail page is on screen
+    assert app.guide_keys_target() is None
+    page.controls = []
+    assert app.guide_keys_target() is None
+
+
+async def test_choosing_the_guide_tab_opens_it() -> None:
+    app, _ = _app()
+    view = FakeGuideView()
+    app.sections = [view]
+    app.section = cast(Any, SimpleNamespace(content=None, update=lambda: None))
+    event = cast(Any, SimpleNamespace(control=SimpleNamespace(selected_index=0)))
+    await app._section_changed(event)
+    assert view.opened == 1 and app.section.content is view

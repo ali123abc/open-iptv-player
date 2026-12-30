@@ -14,12 +14,14 @@ import httpx
 
 from iptv_app.detail import MovieDetail, SeriesDetail
 from iptv_app.global_search import GlobalSearch
+from iptv_app.guide_grid import GuideGrid
 from iptv_app.guide_service import Guide, show_now_next
-from iptv_app.live_browser import LiveBrowser
+from iptv_app.live_browser import RECENT, LiveBrowser
 from iptv_app.playback import NextUp, OneStream
 from iptv_app.theme import THEMES, apply_theme, find_theme
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
 from iptv_app.views.downloads import DownloadsView
+from iptv_app.views.guide import GuideView
 from iptv_app.views.live import LiveView
 from iptv_app.views.parts import side_rail
 from iptv_app.views.player import PlayerView
@@ -81,6 +83,7 @@ class App:
         self._player_guide_task: asyncio.Task[None] | None = None
         self._update_task: asyncio.Task[None] | None = None
         self.live_view: LiveView | None = None
+        self.guide_view: GuideView | None = None
         self.sections: list[ft.Control] = []
         self.section = ft.Container(expand=True)
         self.home: ft.Control | None = None
@@ -193,8 +196,16 @@ class App:
             self.set_autoplay,
             self.sign_out,
         )
+        guide_view = GuideView(
+            GuideGrid(self.guide),
+            channels=lambda: list(view.browser.channels),
+            on_play=self.play_from_guide,
+            on_guide_source=lambda: self.page.show_dialog(view.guide_dialog()),
+        )
+        self.guide_view = guide_view
         self.sections = [
             view,
+            guide_view,
             self._vod_view("movie"),
             self._vod_view("series"),
             search,
@@ -274,7 +285,8 @@ class App:
         except Exception as exc:
             log.warning("Guide unavailable: %s", type(exc).__name__)
             return
-        self.guide = Guide(store, await asyncio.to_thread(load_guide_url))
+        own = self.client.xmltv_url() if self.client is not None else None
+        self.guide = Guide(store, await asyncio.to_thread(load_guide_url), default_url=own)
         await self._guide_to_screen()  # what is already stored shows at once
         if await self.guide.refresh_if_stale():
             await self._guide_to_screen()
@@ -282,6 +294,8 @@ class App:
     async def _guide_to_screen(self) -> None:
         if self.live_view is not None:
             await self.live_view.guide_updated(self.guide)
+        if self.guide_view is not None:
+            await self.guide_view.guide_updated(self.guide)
 
     async def set_guide_source(self, url: str) -> None:
         try:
@@ -291,7 +305,7 @@ class App:
             return
         if self.guide is None:
             return
-        self.guide.url = url.strip() or None
+        self.guide.custom_url = url.strip() or None
         if self._guide_task:
             self._guide_task.cancel()
 
@@ -329,6 +343,22 @@ class App:
         self.section.update()
         if isinstance(view, LiveView | VodView | DownloadsView):
             await view.start()
+        elif isinstance(view, GuideView):
+            await view.open()
+
+    def guide_keys_target(self) -> GuideView | None:
+        """The Guide view when it is on screen and so should get the arrow keys."""
+        shown = bool(self.page.controls) and self.page.controls[0] is self.home
+        if shown and self.guide_view is not None and self.section.content is self.guide_view:
+            return self.guide_view
+        return None
+
+    async def play_from_guide(self, channel: LiveChannel) -> None:
+        """Play a channel picked in the Guide. Back returns to the same place in the grid."""
+        browser = self.live_view.browser if self.live_view is not None else None
+        if browser is not None and browser.category_id != RECENT:
+            await browser.record_play(channel)  # in Recent it would reshuffle the grid's rows
+        await self.play_channel(channel)
 
     async def play_channel(self, channel: LiveChannel) -> None:
         self.detail_view = None  # Back returns to the channel list
@@ -348,6 +378,7 @@ class App:
                         channel.name,
                         lambda: self.streams.current is player,
                         player.show_guide,
+                        channel.epg_channel_id,
                     )
                 )
 
@@ -552,7 +583,7 @@ class App:
         for section in self.sections:
             if isinstance(section, VodView | SearchView):
                 section.close()
-        self.live_view = self.home = self.detail_view = None
+        self.live_view = self.guide_view = self.home = self.detail_view = None
         self.sections = []
         if self.client:
             await self.client.aclose()
@@ -609,6 +640,8 @@ async def main(page: ft.Page) -> None:
         player = app.streams.current
         if isinstance(player, PlayerView):
             await player.handle_key(e.key, e.ctrl, e.alt, e.meta)
+        elif (guide := app.guide_keys_target()) is not None and not (e.ctrl or e.alt or e.meta):
+            await guide.handle_key(e.key)
 
     page.on_keyboard_event = on_key
     page.on_close = on_close
