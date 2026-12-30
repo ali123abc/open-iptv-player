@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -53,7 +53,7 @@ def test_layout_empty_and_overlapping_data() -> None:
 
 
 @pytest.fixture
-async def grid(tmp_path: Path) -> Iterator[GuideGrid]:
+async def grid(tmp_path: Path) -> AsyncIterator[GuideGrid]:
     store = GuideStore(tmp_path / "g.sqlite3", clock=lambda: T1830)
     with respx.mock:
         respx.get(URL).respond(content=GUIDE)
@@ -123,3 +123,58 @@ async def test_no_guide_or_failure_gives_empty_rows(tmp_path: Path) -> None:
 async def test_jump_to_now(grid: GuideGrid) -> None:
     grid.shift(1)
     assert grid.jump_to_now() is True and grid.start == T1830 and grid.row == 0
+
+
+async def test_guide_window_is_empty_without_a_source_and_never_raises(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    import sqlite3
+
+    store = GuideStore(tmp_path / "w.sqlite3", clock=lambda: T1830)
+    assert await Guide(store, "").window(["Demo News"], T1800, T1800 + WINDOW) == {}
+
+    def broken(*_: object) -> dict[str, list[Programme]]:
+        raise sqlite3.OperationalError(URL)
+
+    store.window = broken  # type: ignore[method-assign]
+    assert await Guide(store, URL).window(["Demo News"], T1800, T1800 + WINDOW) == {}
+    assert "demo_pass" not in caplog.text and "OperationalError" in caplog.text
+    g = GuideGrid(Guide(store, URL), clock=lambda: T1830)
+    g.reset([NEWS])
+    await g.load()
+    assert g.matched == 0 and g.enabled
+    store.close()
+
+
+async def test_now_marker_edges_and_window_limits(grid: GuideGrid) -> None:
+    assert grid.now_fraction() == 0
+    grid.start += HOUR
+    assert grid.now_fraction() is None  # the window starts after now
+    grid.start = T1830 - WINDOW
+    assert grid.now_fraction() == 1.0 and grid.end == T1830
+    grid.start = T1830
+    for _ in range(60):
+        grid.shift(1)
+    assert grid.start == T1830 + 46 * HOUR and grid.shift(1) is False  # the stored guide ends
+    assert grid.end - 1 >= grid.focus >= grid.start  # the selection stays on screen
+
+
+async def test_move_left_inside_the_window_and_at_the_start_limit(grid: GuideGrid) -> None:
+    grid.move_across(1)  # to Demo Weather
+    assert grid.move_across(-1) is False
+    cell = grid.selected_cell()
+    assert cell and cell.programme and cell.programme.title == "Evening Demo Bulletin"
+    grid.start = T1830 - 2 * HOUR  # the earliest the store keeps
+    grid.focus = grid.start
+    assert grid.move_across(-1) is False  # nowhere earlier to go
+    grid.start, grid.focus = T1830 + 46 * HOUR, T1830 + 47 * HOUR
+    assert grid.move_across(1) is False  # nor later
+
+
+def test_odd_cells_and_times() -> None:
+    assert half_hour_before(T1830 + 15 * 60) == T1830
+    progs = [prog(T1800 - 900, T1800 - 600), prog(T1800 + 600, T1800 + 600)]
+    cells = layout(progs, T1800, T1800 + 3600)
+    assert len(cells) == 1 and cells[0].programme is None  # outside or empty: only a gap
+    tiny = layout([prog(T1800, T1800 + 5)], T1800, T1800 + 3600)[0]
+    assert tiny.minutes == 1  # never a zero-width block

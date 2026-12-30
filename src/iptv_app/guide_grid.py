@@ -74,7 +74,7 @@ class GridRow:
 
 @dataclass
 class GuideGrid:
-    guide: Guide | None = None
+    guide: Guide | None = field(default=None, repr=False)  # its address can hold a password
     clock: Callable[[], float] = time.time
     channels: list[LiveChannel] = field(default_factory=list)
     start: float = 0.0
@@ -132,8 +132,11 @@ class GuideGrid:
         return self.channels[self.row] if 0 <= self.row < len(self.channels) else None
 
     def selected_cell(self) -> Cell | None:
-        rows = self.rows
-        return rows[self.row].cell_at(self.focus) if 0 <= self.row < len(rows) else None
+        channel = self.selected_channel
+        if channel is None:
+            return None
+        row = GridRow(channel, layout(self._data.get(channel.name, []), self.start, self.end))
+        return row.cell_at(self.focus)
 
     def shift(self, steps: int) -> bool:
         """Move the window by ``steps`` hours (negative is earlier). Returns whether it moved."""
