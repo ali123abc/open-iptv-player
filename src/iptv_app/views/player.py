@@ -116,6 +116,7 @@ class PlayerView(ft.Container):
         self.retries = retries
         self._watchdog: asyncio.Task[None] | None = None
         self._dropping = False
+        self._retry: asyncio.Task[None] | None = None
         self.autoplay_next = autoplay_next
         self.title = title
         self.next_up = next_up
@@ -403,10 +404,10 @@ class PlayerView(ft.Container):
     async def release(self) -> None:
         """Stop playback and drop the native player so the server connection closes."""
         self._cancel_countdown()
-        for task in (self._saver, self._resumer, self._watchdog):
-            if task is not None:
-                task.cancel()
-        self._saver = self._resumer = self._watchdog = None
+        for task in (self._saver, self._resumer, self._watchdog, self._retry):
+            if task is not None and task is not asyncio.current_task():
+                task.cancel()  # the retry task itself is the one releasing: let it finish
+        self._saver = self._resumer = self._watchdog = self._retry = None
         await self.save_position()
         try:
             await self.video.stop()
@@ -443,7 +444,7 @@ class PlayerView(ft.Container):
         self._dropping = True
         log.warning("Live stream dropped; reconnecting in %.0f s (try %d)", delay, self.retries + 1)
         self._show_error("The stream dropped. Reconnecting\u2026")
-        asyncio.create_task(self._reconnect(delay))  # noqa: RUF006 - ends with the player
+        self._retry = asyncio.create_task(self._reconnect(delay))
         return True
 
     async def _reconnect(self, delay: float) -> None:

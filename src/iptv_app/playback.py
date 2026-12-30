@@ -63,7 +63,9 @@ class OneStream:
             log.warning("Releasing the previous stream failed: %s", redact(str(exc)))
 
 
-RECONNECT_DELAYS = (1.0, 2.0, 4.0, 8.0, 15.0)  # seconds to wait before each retry of a live stream
+# Seconds to wait before each retry of a live stream; the first is not short because
+# providers free the old connection slowly.
+RECONNECT_DELAYS = (2.0, 3.0, 5.0, 8.0, 15.0)
 STALL_SECS = 20.0  # a live picture that has not moved this long counts as dropped
 STABLE_SECS = 60.0  # a stream that plays this long clears the retry count
 # ffmpeg's own reconnect (inside mpv) mends short network blips without a new player.
