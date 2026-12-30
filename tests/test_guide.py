@@ -158,3 +158,10 @@ async def test_window_never_raises_when_the_database_fails(store: GuideStore) ->
     await _loaded(store)
     store.close()
     assert store.window(["Demo News"], T18, T18 + 3600) == {}
+
+
+async def test_window_two_names_for_one_guide_channel_and_duplicates(store: GuideStore) -> None:
+    await _loaded(store)
+    got = store.window(["Demo News", "UK | Demo News HD", "Demo News"], T18, T18 + 3600)
+    assert list(got) == ["Demo News", "UK | Demo News HD"]
+    assert got["Demo News"] == got["UK | Demo News HD"]
