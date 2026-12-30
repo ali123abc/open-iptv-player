@@ -15,7 +15,7 @@ from iptv_app.detail import MovieDetail, SeriesDetail
 from iptv_app.global_search import GlobalSearch
 from iptv_app.guide_grid import GuideGrid
 from iptv_app.guide_service import Guide, show_now_next
-from iptv_app.live_browser import LiveBrowser
+from iptv_app.live_browser import RECENT, LiveBrowser
 from iptv_app.playback import NextUp, OneStream
 from iptv_app.theme import THEMES, apply_theme, find_theme
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
@@ -282,10 +282,18 @@ class App:
         elif isinstance(view, GuideView):
             await view.open()
 
+    def guide_keys_target(self) -> GuideView | None:
+        """The Guide view when it is on screen and so should get the arrow keys."""
+        shown = bool(self.page.controls) and self.page.controls[0] is self.home
+        if shown and self.guide_view is not None and self.section.content is self.guide_view:
+            return self.guide_view
+        return None
+
     async def play_from_guide(self, channel: LiveChannel) -> None:
         """Play a channel picked in the Guide. Back returns to the same place in the grid."""
-        if self.live_view is not None:
-            await self.live_view.browser.record_play(channel)
+        browser = self.live_view.browser if self.live_view is not None else None
+        if browser is not None and browser.category_id != RECENT:
+            await browser.record_play(channel)  # in Recent it would reshuffle the grid's rows
         await self.play_channel(channel)
 
     async def play_channel(self, channel: LiveChannel) -> None:
@@ -489,14 +497,8 @@ async def main(page: ft.Page) -> None:
         player = app.streams.current
         if isinstance(player, PlayerView):
             await player.handle_key(e.key, e.ctrl, e.alt, e.meta)
-        elif (
-            app.guide_view is not None
-            and app.section.content is app.guide_view
-            and app.page.controls
-            and app.page.controls[0] is app.home
-            and not (e.ctrl or e.alt or e.meta)
-        ):
-            await app.guide_view.handle_key(e.key)
+        elif (guide := app.guide_keys_target()) is not None and not (e.ctrl or e.alt or e.meta):
+            await guide.handle_key(e.key)
 
     page.on_keyboard_event = on_key
     page.on_close = on_close

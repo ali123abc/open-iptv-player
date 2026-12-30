@@ -13,7 +13,6 @@ import respx
 
 from iptv_app.guide_grid import GuideGrid
 from iptv_app.guide_service import Guide
-from iptv_app.views import guide as guide_module
 from iptv_app.views.guide import NO_CHANNELS, NO_DATA, NO_GUIDE, GuideView
 from iptv_core.guide import GuideStore
 from iptv_core.models import LiveChannel
@@ -109,7 +108,10 @@ async def test_empty_messages(store: GuideStore) -> None:
     view = _view(Guide(store, URL), [], [])
     await view.open()
     assert view.message.value == NO_CHANNELS and not view.rows.controls
-    assert await view.handle_key("Enter") and True  # nothing selected: nothing happens
+    played: list[LiveChannel] = []
+    empty = _view(Guide(store, URL), [], played)
+    await empty.open()
+    assert await empty.handle_key("Enter") and played == []  # nothing selected
     nothing = _view(None, [NEWS], [])
     await nothing.open()
     assert nothing.message.value == NO_GUIDE and nothing.status.value == ""
@@ -128,4 +130,47 @@ async def test_now_marker_only_when_now_is_in_the_window(store: GuideStore) -> N
     await view.handle_key("Arrow Right")
     await view.handle_key("Arrow Right")
     assert view.grid.start == T1830 + 3600 and view.marker.content is None
-    assert guide_module.WINDOW == 7200
+
+
+async def test_edges_and_empty_cells(store: GuideStore) -> None:
+    played: list[LiveChannel] = []
+    view = _view(Guide(store, URL), [NEWS, OTHER], played)
+    await view.open()
+    await view.handle_key("Arrow Up")
+    assert view.grid.row == 0  # nothing above the first channel
+    await view.handle_key("Arrow Down")
+    await view.handle_key("Arrow Down")
+    assert view.grid.row == 1  # nor below the last
+    gap = cast(ft.Container, cast(ft.Row, view.rows.controls[1]).controls[1])
+    assert gap.on_click is None and played == []  # an empty block cannot be played
+    view.grid.row, view.grid.start = 0, T1830 + 3600
+    view.grid.focus = view.grid.start
+    await view.handle_key("Arrow Left")
+    assert view.grid.start == T1830  # off the start of the window: an hour back
+
+
+async def test_a_slow_old_load_does_not_redraw(store: GuideStore) -> None:
+    view = _view(Guide(store, URL), [NEWS], [])
+    await view.open()
+    draws: list[int] = []
+    original = view._draw
+    view._draw = lambda: (draws.append(1), original())[1]  # type: ignore[method-assign]
+    view._loads += 1  # a newer lookup started while this one was running
+    real_load = view.grid.load
+
+    async def slow() -> None:
+        await real_load()
+        view._loads += 1
+
+    view.grid.load = slow  # type: ignore[method-assign]
+    await view._load()
+    assert draws == []
+
+
+async def test_guide_going_away_and_updates_before_opening(store: GuideStore) -> None:
+    view = _view(Guide(store, URL), [NEWS], [])
+    await view.guide_updated(Guide(store, URL))  # not opened yet: nothing to load
+    assert view._opened_for is None and not view.rows.controls
+    await view.open()
+    await view.guide_updated(None)
+    assert view.message.value == NO_GUIDE
