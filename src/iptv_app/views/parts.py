@@ -9,6 +9,7 @@ import flet as ft
 
 from iptv_app.theme import metrics
 from iptv_core.cache import SyncProgress
+from iptv_core.models import Movie, Series
 
 RAIL_WIDTH = 96
 CATEGORY_WIDTH = 236
@@ -143,3 +144,34 @@ def sync_progress_text(noun: str, progress: SyncProgress) -> str:
 def sync_progress_fraction(progress: SyncProgress) -> float | None:
     """0..1 share of categories fetched, or ``None`` while the category list is unknown."""
     return progress.done / progress.total if progress.total else None
+
+
+def poster(item: Movie | Series) -> ft.Control:
+    """Artwork cropped to 2:3, or a card with the title when there is none."""
+    src = item.stream_icon if isinstance(item, Movie) else item.cover
+    icon = ft.Icons.MOVIE_OUTLINED if isinstance(item, Movie) else ft.Icons.TV
+    placeholder = ft.Container(
+        ft.Column(
+            [
+                ft.Icon(icon, size=32, color=ft.Colors.ON_SURFACE_VARIANT),
+                ft.Text(
+                    item.name,
+                    theme_style=ft.TextThemeStyle.TITLE_SMALL,
+                    text_align=ft.TextAlign.CENTER,
+                    max_lines=4,
+                    overflow=ft.TextOverflow.ELLIPSIS,
+                ),
+            ],
+            alignment=ft.MainAxisAlignment.CENTER,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
+        alignment=ft.Alignment.CENTER,
+        bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+        padding=metrics().gap_small,
+    )
+    return ft.Container(
+        ft.Image(src=src, fit=ft.BoxFit.COVER, error_content=placeholder) if src else placeholder,
+        aspect_ratio=2 / 3,
+        border_radius=metrics().radius_small,
+        clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+    )

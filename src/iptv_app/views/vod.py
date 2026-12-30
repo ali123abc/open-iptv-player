@@ -9,7 +9,9 @@ from collections.abc import Awaitable, Callable
 import flet as ft
 
 from iptv_app.live_browser import FAVOURITES, RECENT
+from iptv_app.movies_home import MoviesHome
 from iptv_app.theme import metrics
+from iptv_app.views.movies_home import HomePane
 from iptv_app.views.parts import (
     CATEGORY_HEIGHT,
     CATEGORY_WIDTH,
@@ -22,7 +24,8 @@ from iptv_app.views.parts import (
     sync_progress_text,
     try_again_button,
 )
-from iptv_app.vod_browser import CONTINUE, NOUN, VodBrowser
+from iptv_app.views.parts import poster as _poster
+from iptv_app.vod_browser import CONTINUE, HOME, NOUN, VodBrowser
 from iptv_core.cache import SyncProgress
 from iptv_core.models import Movie, Series
 
@@ -33,41 +36,11 @@ TILE_RATIO = 0.6  # width / height: a 2:3 poster, its title and the padding
 NOTHING_YET = "Nothing watched yet. Play a title and it will show here."
 NOTHING_STARTED = "Nothing to continue. Start a title and stop part way to see it here."
 OWN_ICONS = {
+    HOME: ft.Icons.HOME_OUTLINED,
     CONTINUE: ft.Icons.PLAY_CIRCLE_OUTLINE,
     FAVOURITES: ft.Icons.STAR,
     RECENT: ft.Icons.HISTORY,
 }
-
-
-def _poster(item: Movie | Series) -> ft.Control:
-    """Artwork cropped to 2:3, or a card with the title when there is none."""
-    src = item.stream_icon if isinstance(item, Movie) else item.cover
-    icon = ft.Icons.MOVIE_OUTLINED if isinstance(item, Movie) else ft.Icons.TV
-    placeholder = ft.Container(
-        ft.Column(
-            [
-                ft.Icon(icon, size=32, color=ft.Colors.ON_SURFACE_VARIANT),
-                ft.Text(
-                    item.name,
-                    theme_style=ft.TextThemeStyle.TITLE_SMALL,
-                    text_align=ft.TextAlign.CENTER,
-                    max_lines=4,
-                    overflow=ft.TextOverflow.ELLIPSIS,
-                ),
-            ],
-            alignment=ft.MainAxisAlignment.CENTER,
-            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-        ),
-        alignment=ft.Alignment.CENTER,
-        bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-        padding=metrics().gap_small,
-    )
-    return ft.Container(
-        ft.Image(src=src, fit=ft.BoxFit.COVER, error_content=placeholder) if src else placeholder,
-        aspect_ratio=2 / 3,
-        border_radius=metrics().radius_small,
-        clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
-    )
 
 
 class VodView(ft.Container):
@@ -79,6 +52,7 @@ class VodView(ft.Container):
         start_category: str | None = None,
         on_resume: Callable[[Movie | Series], Awaitable[None]] | None = None,
         on_categories_hidden: Callable[[], Awaitable[None]] | None = None,
+        home: MoviesHome | None = None,
     ) -> None:
         self.browser = browser
         self.on_categories_hidden = on_categories_hidden or do_nothing
@@ -90,6 +64,11 @@ class VodView(ft.Container):
         self._search_task: asyncio.Task[None] | None = None
         self._started = False
         self._sync_task: asyncio.Task[None] | None = None
+        self._home_task: asyncio.Task[None] | None = None
+        self.home = home
+        self.home_pane = HomePane(self._open_movie, self._play_movie, self._select)
+        self.home_pane.visible = False
+        browser.home = home is not None
 
         self.categories = ft.ListView(item_extent=CATEGORY_HEIGHT, expand=True)
         self.grid = ft.GridView(
@@ -119,7 +98,9 @@ class VodView(ft.Container):
         body = ft.Row(
             [
                 ft.Container(ft.Column([self.categories, self.hidden]), width=CATEGORY_WIDTH),
-                ft.Column([self.message, self.retry, self.clear, self.grid], expand=True),
+                ft.Column(
+                    [self.message, self.retry, self.clear, self.grid, self.home_pane], expand=True
+                ),
             ],
             expand=True,
         )
@@ -142,9 +123,10 @@ class VodView(ft.Container):
 
     def close(self) -> None:
         """Stop background work, e.g. on sign-out, before the client is closed."""
-        for task in (self._sync_task, self._search_task):
+        for task in (self._sync_task, self._search_task, self._home_task):
             if task:
                 task.cancel()
+        self.home_pane.close()
 
     async def _sync(self, force: bool) -> None:
         """Runs as ``_sync_task``; Refresh does nothing while one is running."""
@@ -188,8 +170,9 @@ class VodView(ft.Container):
             shown = self.browser.sidebar()
             ids = {c.category_id for c in shown}
             real = [c for c in shown if c.category_id in {k.category_id for k in cats}]
-            if real:
-                first = self.start_category if self.start_category in ids else real[0].category_id
+            pool = shown if self.home else real
+            if pool:
+                first = self.start_category if self.start_category in ids else pool[0].category_id
                 await self._open(first)
             else:
                 self.grid.controls = []  # everything is hidden: don't leave a stale list
@@ -237,23 +220,51 @@ class VodView(ft.Container):
         self, category_id: str
     ) -> Callable[[ft.Event[ft.ListTile]], Awaitable[None]]:
         async def handler(_: ft.Event[ft.ListTile]) -> None:
-            if self._search_task:
-                self._search_task.cancel()
-            self.search_box.value = ""
-            await self._open(category_id)
-            for tile, cat in zip(self.categories.controls, self.browser.sidebar(), strict=True):
-                if isinstance(tile, ft.ListTile):
-                    tile.selected = cat.category_id == category_id
-            self._redraw()
-            await self.on_category_opened(category_id)
+            await self._select(category_id)
 
         return handler
+
+    async def _select(self, category_id: str) -> None:
+        if self._search_task:
+            self._search_task.cancel()
+        self.search_box.value = ""
+        await self._open(category_id)
+        for tile, cat in zip(self.categories.controls, self.browser.sidebar(), strict=True):
+            if isinstance(tile, ft.ListTile):
+                tile.selected = cat.category_id == category_id
+        self._redraw()
+        await self.on_category_opened(category_id)
+
+    async def _open_movie(self, movie: Movie) -> None:
+        await self.on_open(movie)
+
+    async def _play_movie(self, movie: Movie) -> None:
+        await self.on_resume(movie)
+
+    def _start_home(self) -> None:
+        if self.home is None or (self._home_task and not self._home_task.done()):
+            return
+        self._home_task = asyncio.create_task(self._load_home(self.home))
+
+    async def _load_home(self, home: MoviesHome) -> None:
+        """Rows first (local, quick), then the banner, whose artwork needs the server."""
+        self.home_pane.set_rows(await home.rows())
+        self._redraw()
+        self.home_pane.set_banners(await home.banners())
+        self._redraw()
 
     async def _open(self, category_id: str) -> None:
         await self.browser.open_category(category_id)
         self._show_items()
 
     def _show_items(self) -> None:
+        at_home = self.browser.category_id == HOME and not self.browser.searching
+        self.grid.visible = not at_home
+        self.home_pane.visible = at_home
+        if at_home:
+            self.grid.controls = []
+            self._start_home()
+            return
         tiles: list[ft.Control] = [self._tile(i) for i in self.browser.items]
         if self.browser.has_more:
             tiles.append(ft.TextButton("Show more", on_click=self._more))

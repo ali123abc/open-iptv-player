@@ -28,6 +28,7 @@ VodKind = Literal["movie", "series"]
 PAGE_SIZE = 120
 SEARCH_LIMIT = 200
 CONTINUE = "continue"  # pseudo category id, like FAVOURITES and RECENT
+HOME = "home"  # pseudo category: the Movies home page (banner and rows), not a list
 CONTINUE_LIMIT = 40
 NOUN: dict[VodKind, str] = {"movie": "movies", "series": "series"}
 
@@ -52,6 +53,7 @@ class VodBrowser:
     favourite_ids: set[int] = field(default_factory=set)
     notes: dict[int, str] = field(default_factory=dict)  # Recently watched: episode being watched
     searching: bool = False
+    home: bool = False  # list a Home page first (Movies)
     _offset: int = 0
 
     async def load_categories(self) -> None:
@@ -64,6 +66,8 @@ class VodBrowser:
     def sidebar(self) -> list[Category]:
         """The categories to list: Favourites and Recent first (when kept), then the provider's."""
         own: list[Category] = []
+        if self.home:
+            own.append(Category(category_id=HOME, category_name="Home"))
         if self.progress is not None and self.recents is not None:
             own.append(Category(category_id=CONTINUE, category_name="Continue watching"))
         if self.favourites is not None:
@@ -147,6 +151,9 @@ class VodBrowser:
     async def load_more(self) -> None:
         if self.category_id is None:
             return
+        if self.category_id == HOME:
+            self.has_more = False  # the view draws rows from ``movies_home``
+            return
         if self.category_id == FAVOURITES:
             # The user's own picks: shown whatever the language filter says.
             if self.favourites and not self.items:
@@ -175,13 +182,27 @@ class VodBrowser:
 
     async def _load_continue(self, progress: ProgressStore, recents: Recents) -> None:
         """Started, unfinished titles. Only stored entries are read; no catalogue is loaded."""
-        entries = await progress.recent(limit=400)
-        links = await progress.series_of([e.key for e in entries if e.key.startswith("episode:")])
-        titles = await recents.titles(self.kind)
-        found = continue_watching(self.kind, entries, links, titles)[:CONTINUE_LIMIT]
+        found = await self.continue_found(progress, recents)
         self.items = [item for item, _ in found]
         self.fractions = {_id(item): p.fraction for item, p in found}
         self.notes = await recents.notes(self.kind)
+
+    async def continue_found(
+        self, progress: ProgressStore, recents: Recents
+    ) -> list[tuple[Movie | Series, Progress]]:
+        entries = await progress.recent(limit=400)
+        links = await progress.series_of([e.key for e in entries if e.key.startswith("episode:")])
+        titles = await recents.titles(self.kind)
+        return continue_watching(self.kind, entries, links, titles)[:CONTINUE_LIMIT]
+
+    def visible(self, items: Sequence[Item]) -> list[Movie | Series]:
+        """Titles the language filter and hidden categories allow (as search does)."""
+        allowed = {c.category_id for c in self.categories}
+        return [
+            i
+            for i in self._keep(items)
+            if not self.language.enabled or i.category_id in allowed or i.category_id is None
+        ]
 
     async def search(self, text: str) -> None:
         """Replace the list with matches; empty text goes back to the category."""
@@ -195,12 +216,7 @@ class VodBrowser:
         limit = SEARCH_LIMIT * (3 if self.language.enabled else 1)
         hits = await self.catalogue.search(text, kinds=[self.kind], limit=limit)
         self.searching = True
-        allowed = {c.category_id for c in self.categories}
-        self.items = [
-            i
-            for i in self._keep(hits)
-            if not self.language.enabled or i.category_id in allowed or i.category_id is None
-        ][:SEARCH_LIMIT]
+        self.items = self.visible(hits)[:SEARCH_LIMIT]
         self.has_more = False
 
     def _keep(self, items: Sequence[Item]) -> list[Movie | Series]:

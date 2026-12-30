@@ -18,6 +18,7 @@ from iptv_app.global_search import GlobalSearch
 from iptv_app.guide_grid import GuideGrid
 from iptv_app.guide_service import Guide, show_now_next
 from iptv_app.live_browser import RECENT, FootballRunner, LiveBrowser
+from iptv_app.movies_home import MoviesHome
 from iptv_app.playback import NextUp, OneStream
 from iptv_app.sports_service import SportsService
 from iptv_app.theme import THEMES, apply_theme, find_theme
@@ -424,6 +425,7 @@ class App:
             start_category=self.settings.last_category.get(kind),
             on_resume=self.resume_title,
             on_categories_hidden=self.save_settings_now,
+            home=MoviesHome(browser) if kind == "movie" else None,
         )
 
     def _hidden(self, kind: VodKind | Literal["live"]) -> dict[str, str]:
