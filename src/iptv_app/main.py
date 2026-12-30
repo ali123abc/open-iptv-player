@@ -13,11 +13,13 @@ import flet as ft
 
 from iptv_app.detail import MovieDetail, SeriesDetail
 from iptv_app.global_search import GlobalSearch
+from iptv_app.guide_grid import GuideGrid
 from iptv_app.guide_service import Guide, show_now_next
 from iptv_app.live_browser import LiveBrowser
 from iptv_app.playback import NextUp, OneStream
 from iptv_app.theme import THEMES, apply_theme, find_theme
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
+from iptv_app.views.guide import GuideView
 from iptv_app.views.live import LiveView
 from iptv_app.views.parts import side_rail
 from iptv_app.views.player import PlayerView
@@ -70,6 +72,7 @@ class App:
         self._player_guide_task: asyncio.Task[None] | None = None
         self._update_task: asyncio.Task[None] | None = None
         self.live_view: LiveView | None = None
+        self.guide_view: GuideView | None = None
         self.sections: list[ft.Control] = []
         self.section = ft.Container(expand=True)
         self.home: ft.Control | None = None
@@ -131,7 +134,21 @@ class App:
             self.set_autoplay,
             self.sign_out,
         )
-        self.sections = [view, self._vod_view("movie"), self._vod_view("series"), search, settings]
+        guide_view = GuideView(
+            GuideGrid(self.guide),
+            channels=lambda: list(view.browser.channels),
+            on_play=self.play_from_guide,
+            on_guide_source=lambda: self.page.show_dialog(view.guide_dialog()),
+        )
+        self.guide_view = guide_view
+        self.sections = [
+            view,
+            guide_view,
+            self._vod_view("movie"),
+            self._vod_view("series"),
+            search,
+            settings,
+        ]
         self.section = ft.Container(self.sections[selected], expand=True)
         rail = side_rail(self._section_changed)
         rail.selected_index = selected
@@ -213,6 +230,8 @@ class App:
     async def _guide_to_screen(self) -> None:
         if self.live_view is not None:
             await self.live_view.guide_updated(self.guide)
+        if self.guide_view is not None:
+            await self.guide_view.guide_updated(self.guide)
 
     async def set_guide_source(self, url: str) -> None:
         try:
@@ -260,6 +279,14 @@ class App:
         self.section.update()
         if isinstance(view, LiveView | VodView):
             await view.start()
+        elif isinstance(view, GuideView):
+            await view.open()
+
+    async def play_from_guide(self, channel: LiveChannel) -> None:
+        """Play a channel picked in the Guide. Back returns to the same place in the grid."""
+        if self.live_view is not None:
+            await self.live_view.browser.record_play(channel)
+        await self.play_channel(channel)
 
     async def play_channel(self, channel: LiveChannel) -> None:
         self.detail_view = None  # Back returns to the channel list
@@ -405,7 +432,7 @@ class App:
         for section in self.sections:
             if isinstance(section, VodView | SearchView):
                 section.close()
-        self.live_view = self.home = self.detail_view = None
+        self.live_view = self.guide_view = self.home = self.detail_view = None
         self.sections = []
         if self.client:
             await self.client.aclose()
@@ -462,6 +489,14 @@ async def main(page: ft.Page) -> None:
         player = app.streams.current
         if isinstance(player, PlayerView):
             await player.handle_key(e.key, e.ctrl, e.alt, e.meta)
+        elif (
+            app.guide_view is not None
+            and app.section.content is app.guide_view
+            and app.page.controls
+            and app.page.controls[0] is app.home
+            and not (e.ctrl or e.alt or e.meta)
+        ):
+            await app.guide_view.handle_key(e.key)
 
     page.on_keyboard_event = on_key
     page.on_close = on_close

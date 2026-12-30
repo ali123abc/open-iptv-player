@@ -115,6 +115,11 @@ class GuideGrid:
             for c in self.channels
         ]
 
+    def rows_for(self, index: int) -> list[Cell]:
+        """The cells of one channel's row, for drawing only the rows on screen."""
+        channel = self.channels[index]
+        return layout(self._data.get(channel.name, []), self.start, self.end)
+
     @property
     def matched(self) -> int:
         """How many channels have any programme in the window, for the guide check."""

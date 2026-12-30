@@ -1,0 +1,131 @@
+"""The Guide tab off-screen: drawing, keys, playing and the empty messages."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import cast
+
+import flet as ft
+import pytest
+import respx
+
+from iptv_app.guide_grid import GuideGrid
+from iptv_app.guide_service import Guide
+from iptv_app.views import guide as guide_module
+from iptv_app.views.guide import NO_CHANNELS, NO_DATA, NO_GUIDE, GuideView
+from iptv_core.guide import GuideStore
+from iptv_core.models import LiveChannel
+
+GUIDE = (Path(__file__).parent / "fixtures" / "guide.xml").read_bytes()
+URL = "https://guide.example.invalid/xmltv.php?username=demo_user&password=demo_pass"
+T1830 = datetime(2026, 12, 21, 18, 30, tzinfo=UTC).timestamp()
+NEWS = LiveChannel(stream_id=1, name="UK | Demo News HD", category_id="1")
+OTHER = LiveChannel(stream_id=2, name="Demo Unknown", category_id="1")
+
+
+@pytest.fixture
+async def store(tmp_path: Path) -> AsyncIterator[GuideStore]:
+    s = GuideStore(tmp_path / "g.sqlite3", clock=lambda: T1830)
+    with respx.mock:
+        respx.get(URL).respond(content=GUIDE)
+        await s.refresh(URL)
+    yield s
+    s.close()
+
+
+def _view(guide: Guide | None, channels: list[LiveChannel], played: list[LiveChannel]) -> GuideView:
+    async def play(channel: LiveChannel) -> None:
+        played.append(channel)
+
+    view = GuideView(GuideGrid(guide, clock=lambda: T1830), lambda: channels, play, lambda: None)
+    view.update = lambda: None  # type: ignore[method-assign]  # not on a page
+    return view
+
+
+def _titles(view: GuideView, index: int) -> list[str | None]:
+    row = cast(ft.Row, view.rows.controls[index])
+    out: list[str | None] = []
+    for cell in row.controls[1:]:
+        content = cast(ft.Container, cell).content
+        out.append(cast(ft.Text, cast(ft.Column, content).controls[0]).value if content else None)
+    return out
+
+
+async def test_grid_shows_programmes_and_the_selection(store: GuideStore) -> None:
+    view = _view(Guide(store, URL), [NEWS, OTHER], [])
+    await view.open()
+    assert _titles(view, 0) == ["Evening Demo Bulletin", "Demo Weather", None]
+    assert _titles(view, 1) == [None]
+    assert view.message.value == ""
+    assert view.status.value == "1 of 2 channels have guide data in this time"
+    cells = cast(ft.Row, view.rows.controls[0]).controls[1:]
+    assert cast(ft.Container, cells[0]).border is not None  # the selected programme
+    assert cast(ft.Container, cells[1]).border is None
+    assert [c.expand for c in cells] == [30, 30, 60]  # blocks are as wide as they last
+
+
+async def test_keys_move_and_ok_plays(store: GuideStore) -> None:
+    played: list[LiveChannel] = []
+    view = _view(Guide(store, URL), [NEWS, OTHER], played)
+    await view.open()
+    assert await view.handle_key("Arrow Right")
+    cells = cast(ft.Row, view.rows.controls[0]).controls[1:]
+    assert cast(ft.Container, cells[1]).border is not None
+    assert await view.handle_key("Arrow Down")
+    assert await view.handle_key("Enter")
+    assert played == [OTHER]
+    assert await view.handle_key("Arrow Up")
+    for _ in range(2):  # Weather is already selected: the gap after it, then off the edge
+        await view.handle_key("Arrow Right")
+    assert view.grid.start == T1830 + 3600  # moved off the edge: the window moved on
+    assert not await view.handle_key("X")
+
+
+async def test_clicking_a_programme_plays_its_channel(store: GuideStore) -> None:
+    played: list[LiveChannel] = []
+    view = _view(Guide(store, URL), [NEWS, OTHER], played)
+    await view.open()
+    cell = cast(ft.Container, cast(ft.Row, view.rows.controls[0]).controls[2])
+    await cell.on_click(None)  # type: ignore[arg-type, misc]
+    assert played == [NEWS] and view.grid.row == 0
+
+
+async def test_back_from_the_player_keeps_the_place(store: GuideStore) -> None:
+    view = _view(Guide(store, URL), [NEWS, OTHER], [])
+    await view.open()
+    await view.handle_key("Arrow Down")
+    await view.handle_key("Arrow Right")
+    start, row = view.grid.start, view.grid.row
+    await view.open()  # the tab is chosen again with the same category
+    assert (view.grid.start, view.grid.row) == (start, row)
+    view._channels = lambda: [OTHER]  # another category was opened in Live TV
+    await view.open()
+    assert view.grid.row == 0 and view.grid.channels == [OTHER]
+
+
+async def test_empty_messages(store: GuideStore) -> None:
+    view = _view(Guide(store, URL), [], [])
+    await view.open()
+    assert view.message.value == NO_CHANNELS and not view.rows.controls
+    assert await view.handle_key("Enter") and True  # nothing selected: nothing happens
+    nothing = _view(None, [NEWS], [])
+    await nothing.open()
+    assert nothing.message.value == NO_GUIDE and nothing.status.value == ""
+    await nothing.guide_updated(Guide(store, URL))
+    assert nothing.message.value == ""
+    unmatched = _view(Guide(store, URL), [OTHER], [])
+    await unmatched.open()
+    assert unmatched.message.value == NO_DATA
+
+
+async def test_now_marker_only_when_now_is_in_the_window(store: GuideStore) -> None:
+    view = _view(Guide(store, URL), [NEWS], [])
+    await view.open()
+    assert view.marker.content is not None
+    await view.handle_key("Arrow Right")
+    await view.handle_key("Arrow Right")
+    await view.handle_key("Arrow Right")
+    assert view.grid.start == T1830 + 3600 and view.marker.content is None
+    assert guide_module.WINDOW == 7200

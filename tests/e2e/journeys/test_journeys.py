@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from fake_xtream import FakeXtreamServer
 from helpers import (
@@ -10,6 +12,7 @@ from helpers import (
     open_section,
     screen_text,
     sign_in,
+    type_into,
     wait_until_playing,
 )
 from playwright.sync_api import Page, expect
@@ -86,3 +89,21 @@ def test_reopening_a_movie_resumes_near_the_saved_position(
     page.wait_for_function("window.__media.length", timeout=20_000)
     page.wait_for_timeout(3000)
     assert abs(media_time(page) - saved) < 10, media_time(page)
+
+
+def test_guide_tab_shows_programmes_and_plays_a_channel(
+    page: Page, login: tuple[str, str, str]
+) -> None:
+    url, user, password = login
+    sign_in(page, url, user, password)
+    page.get_by_role("button", name="Demo | News").click()
+    expect(page.get_by_role("button", name="Demo News One").first).to_be_visible()
+    unnamed = page.get_by_role("button", name=re.compile(r"^$"))  # icon buttons: no names
+    unnamed.nth(1).click()  # refresh, TV guide source, sign out
+    type_into(page, "Guide (XMLTV) address", f"{url}/xmltv.php?username={user}&password={password}")
+    page.get_by_role("button", name="Save").click()
+    page.wait_for_timeout(1500)
+    open_section(page, "Guide")
+    expect(page.get_by_text("Demo Bulletin").first).to_be_visible()
+    page.keyboard.press("Enter")  # OK on the selected programme plays its channel
+    wait_until_playing(page)
