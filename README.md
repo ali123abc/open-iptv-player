@@ -50,13 +50,12 @@ cannot remove material from a third-party provider's service.
 
 Download the Windows setup from the
 [latest release](https://github.com/ali123abc/open-iptv-player/releases/latest).
-**Version 1.0 is Windows only.** macOS work is paused: on an older Intel MacBook the video
-flashes and lags badly ([issue #118](https://github.com/ali123abc/open-iptv-player/issues/118)),
-and it needs testing on a newer Apple silicon Mac. The last release with a Mac app is
-[0.3.0](https://github.com/ali123abc/open-iptv-player/releases/tag/open-iptv-player-v0.3.0).
+**Windows** comes with every release. **macOS** builds (Apple silicon) are attached now and
+then, so the newest release may not have one. A 2016 Intel MacBook flashes and lags badly
+([issue #118](https://github.com/ali123abc/open-iptv-player/issues/118)).
 The apps are not code-signed yet, so the first launch needs one extra step:
 
-- **macOS (0.3.0 only):** System Settings > Privacy & Security > **Open Anyway**, or run
+- **macOS:** System Settings > Privacy & Security > **Open Anyway**, or run
   `xattr -dr com.apple.quarantine "/Applications/Open IPTV Player.app"`.
 - **Windows:** when SmartScreen appears, click **More info**, then **Run anyway**.
 
@@ -64,7 +63,7 @@ Full steps, updating and uninstalling: [docs/install.md](docs/install.md).
 
 ## Status
 
-Version 1.0 is a Windows release; macOS is paused (see above). See [docs/plan.md](docs/plan.md) for the
+Windows ships with every release; macOS builds come now and then (see above). See [docs/plan.md](docs/plan.md) for the
 plan and roadmap.
 
 ## Quick start (development)
