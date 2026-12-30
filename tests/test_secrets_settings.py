@@ -16,8 +16,10 @@ from iptv_core.secrets import (
     clear_credentials,
     load_credentials,
     load_guide_url,
+    load_scores_key,
     save_credentials,
     save_guide_url,
+    save_scores_key,
 )
 from iptv_core.settings import Settings, load_settings, save_settings
 
@@ -117,3 +119,17 @@ def test_an_older_settings_file_without_autoplay_defaults_to_on(tmp_path: Path) 
     path.write_text('{"theme": "signal"}', encoding="utf-8")
     loaded = load_settings(path)
     assert loaded.autoplay_next is True and loaded.theme == "signal"
+
+
+def test_scores_key_round_trip_and_failures(ring: MemoryKeyring) -> None:
+    assert load_scores_key() is None
+    save_scores_key("  demo_key \n")
+    assert ring.store[(SERVICE, "scores-key")] == "demo_key"
+    assert load_scores_key() == "demo_key"
+    save_scores_key("   ")  # blank removes it
+    assert load_scores_key() is None
+    save_scores_key("")  # removing twice is fine
+    ring.broken = True
+    assert load_scores_key() is None
+    with pytest.raises(SecretStoreError):
+        save_scores_key("demo_key")

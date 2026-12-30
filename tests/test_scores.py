@@ -12,6 +12,7 @@ from iptv_core.scores import (
     API,
     ScoresClient,
     ScoresError,
+    Team,
     check_service,
     match_for_programme,
     parse_matches,
@@ -68,6 +69,67 @@ async def test_http_errors_become_scores_errors(status: int, text: str, tmp_path
     with pytest.raises(ScoresError, match=text):
         await client.table("PL")
     await client.aclose()
+
+
+@respx.mock
+@pytest.mark.parametrize("kwargs", [{"content": b"<html>"}, {"json": []}])
+async def test_unreadable_body_is_a_scores_error(kwargs: dict[str, object], tmp_path: Path) -> None:
+    respx.get(f"{API}/competitions/PL/standings").respond(200, **kwargs)  # type: ignore[arg-type]
+    client = ScoresClient("demo_key", crest_folder=tmp_path)
+    with pytest.raises(ScoresError, match="unreadable"):
+        await client.table("PL")
+    await client.aclose()
+
+
+@respx.mock
+async def test_redirect_is_not_followed_so_the_key_stays_home(tmp_path: Path) -> None:
+    respx.get(f"{API}/competitions/PL/standings").respond(
+        302, headers={"Location": "https://other.example.invalid/x"}
+    )
+    other = respx.get("https://other.example.invalid/x").respond(200, json={})
+    client = ScoresClient("demo_key", crest_folder=tmp_path)
+    with pytest.raises(ScoresError):
+        await client.table("PL")
+    assert not other.called
+    await client.aclose()
+
+
+@respx.mock
+async def test_403_says_free_plan_and_crest_failures_are_none(tmp_path: Path) -> None:
+    respx.get(f"{API}/competitions/CLI/standings").respond(403)
+    respx.get("https://crests.example.invalid/1.png").respond(404)
+    respx.get("https://crests.example.invalid/2.svg").respond(200, content=b"<svg/>")
+    respx.get("https://crests.example.invalid/3").mock(side_effect=httpx.ConnectError("x"))
+    client = ScoresClient("demo_key", crest_folder=tmp_path)
+    with pytest.raises(ScoresError, match="free plan"):
+        await client.table("CLI")
+    base = "https://crests.example.invalid/"
+    assert await client.crest(Team(1, "A", "A", base + "1.png")) is None
+    svg = await client.crest(Team(2, "B", "B", base + "2.svg"))
+    assert svg is not None and svg.suffix == ".svg"
+    assert await client.crest(Team(3, "C", "C", base + "3")) is None
+    assert await client.crest(Team(0, "D", "D", base + "1.png")) is None  # no id
+    await client.aclose()
+
+
+def test_statuses_and_untrusted_crest_urls() -> None:
+    home = {"id": 1, "crest": "http://x/1.png"}
+    raw = {
+        "matches": [
+            {"utcDate": "2026-12-30T20:00:00Z", "status": "IN_PLAY", "homeTeam": home},
+            {"utcDate": "2026-12-30T21:00:00Z", "status": "POSTPONED"},
+        ]
+    }
+    a, b = parse_matches(raw)
+    assert (a.status, b.status) == ("live", "other")
+    assert a.home.crest_url is None  # plain http is refused
+    assert parse_matches({}) == [] and parse_table({"standings": []}) == []
+
+
+def test_man_city_is_not_man_united() -> None:
+    ms = parse_matches(MATCHES)
+    assert match_for_programme("Man City v Spurs", ms) is None
+    assert match_for_programme("", ms) is None
 
 
 @respx.mock

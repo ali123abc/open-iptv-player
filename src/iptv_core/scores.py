@@ -173,7 +173,10 @@ class ScoresClient:
     async def _get(self, path: str, **params: str) -> dict[str, Any]:
         try:
             resp = await self._http.get(
-                f"{API}{path}", params=params, headers={"X-Auth-Token": self._key}
+                f"{API}{path}",
+                params=params,
+                headers={"X-Auth-Token": self._key},
+                follow_redirects=False,  # the key must never travel to another host
             )
         except httpx.HTTPError as exc:
             raise ScoresError(f"Could not reach the scores service ({type(exc).__name__})") from exc
