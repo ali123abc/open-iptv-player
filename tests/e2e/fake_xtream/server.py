@@ -127,7 +127,10 @@ class FakeXtreamServer:
         for channel in epg:
             out.append(
                 f'<channel id="{escape(channel)}">'
-                f"<display-name>{escape(channel)}</display-name></channel>"
+                f"<display-name>{escape(channel)}</display-name>"
+                # providers also list the channel under the name their lines use
+                f"<display-name>{escape(channel.replace('-', ' ').title())} One</display-name>"
+                "</channel>"
             )
         for channel, items in epg.items():
             for it in items:

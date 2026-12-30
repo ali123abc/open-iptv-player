@@ -151,3 +151,38 @@ async def test_line_goes_only_to_the_player_still_showing(store: GuideStore) -> 
     assert len(shown) == 1  # the user moved on: the old channel's line is dropped
     await show_now_next(Guide(store, None), "UK | Demo News HD", lambda: True, shown.append)
     assert shown[-1] == ""  # no guide: the line stays hidden
+
+
+async def test_the_accounts_own_guide_is_used_when_no_address_is_typed(
+    store: GuideStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    own = "https://guide.example.invalid/xmltv.php?username=demo_user&password=demo_pass"
+    guide = Guide(store, None, default_url=own)
+    assert guide.enabled and guide.url == own and guide.custom_url is None
+    with respx.mock, caplog.at_level(logging.WARNING):
+        route = respx.get(own).respond(content=GUIDE)
+        assert await guide.refresh_if_stale() is True
+        assert route.call_count == 1
+        guide.custom_url = "https://other.example.invalid/guide.xml"  # a typed address wins
+        assert guide.url == guide.custom_url
+        guide.custom_url = None
+        respx.get(own).mock(side_effect=httpx.ConnectError(f"cannot reach {own}"))
+        assert await guide.refresh_if_stale(force=True) is False
+    assert "demo_pass" not in caplog.text and "demo_user" not in caplog.text
+
+
+async def test_the_providers_guide_id_reaches_every_lookup(store: GuideStore) -> None:
+    guide = Guide(store, URL)
+    with respx.mock:
+        respx.get(URL).respond(content=GUIDE)
+        await guide.refresh_if_stale()
+    odd = "XX: Completely other name"
+    assert await guide.lookup([odd]) == {}
+    found = await guide.lookup([odd], {odd: "demo-news"})
+    now = found[odd].now
+    assert now is not None and now.title == "Evening Demo Bulletin"
+    window = await guide.window([odd], T18, T18 + 3600, {odd: "demo-news"})
+    assert [p.title for p in window[odd]] == ["Evening Demo Bulletin"]
+    shown: list[str] = []
+    await show_now_next(guide, odd, lambda: True, shown.append, "demo-news")
+    assert shown and "Evening Demo Bulletin" in shown[0]
