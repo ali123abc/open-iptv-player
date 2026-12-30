@@ -19,3 +19,4 @@ Each file records one decision: context, decision, consequences. To change a dec
 | [0013](0013-themes-as-data-with-late-show-first.md) | Themes as data, with Late Show first | Accepted |
 | [0014](0014-tell-people-about-new-releases-never-self-update.md) | Tell people about new releases, never self-update | Accepted |
 | [0015](0015-settings-screen-and-live-theme-switching.md) | Settings screen and live theme switching | Accepted |
+| [0016](0016-offline-downloads-as-plain-files-with-no-stored-address.md) | Offline downloads as plain files, with no stored stream address | Accepted |
