@@ -426,6 +426,9 @@ class App:
             on_resume=self.resume_title,
             on_categories_hidden=self.save_settings_now,
             home=MoviesHome(browser) if kind == "movie" else None,
+            list_downloads=self._list_downloads if kind == "movie" else None,
+            play_download=self._play_download if kind == "movie" else None,
+            show_downloads=self._show_downloads if kind == "movie" else None,
         )
 
     def _hidden(self, kind: VodKind | Literal["live"]) -> dict[str, str]:
@@ -447,8 +450,20 @@ class App:
             await self.live_view.stop_football()
 
     async def _section_changed(self, e: ft.Event[ft.NavigationRail]) -> None:
+        await self._show_section(e.control.selected_index or 0)
+
+    async def _show_downloads(self) -> None:
+        """Quick action on the Movies page: go to the Downloads section, rail included."""
+        assert self.downloads_view is not None
+        index = self.sections.index(self.downloads_view)
+        rail = self.home.controls[0]
+        if isinstance(rail, ft.NavigationRail):
+            rail.selected_index = index
+            rail.update()
+        await self._show_section(index)
+
+    async def _show_section(self, index: int) -> None:
         await self._stop_football()  # a test stream must not outlast the Live TV screen
-        index = e.control.selected_index or 0
         view = self.sections[index]
         self.section.content = view
         self.section.update()

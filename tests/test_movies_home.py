@@ -196,3 +196,60 @@ async def test_slow_banner_lookup_keeps_the_others(
     home._banners = None
     assert await home.banners() == []
     assert home._banners is None  # an empty answer is not remembered
+
+
+async def test_side_panels_actions_and_saved_films() -> None:
+    from iptv_core.downloads import Download
+
+    opened: list[int] = []
+    went: list[str] = []
+    played: list[str] = []
+    to_downloads: list[bool] = []
+
+    async def on_open(m: Movie) -> None:
+        opened.append(m.stream_id)
+
+    async def see_all(category_id: str) -> None:
+        went.append(category_id)
+
+    async def downloads() -> None:
+        to_downloads.append(True)
+
+    async def play_saved(d: Download) -> None:
+        played.append(d.title)
+
+    pane = HomePane(on_open, on_open, see_all, downloads, play_saved)
+    assert "Nothing saved yet" in str(pane.downloads_box.controls[0].value)  # type: ignore[attr-defined]
+
+    def dl(n: int, kind: str, title: str, status: str, at: float = 0.0) -> Download:
+        return Download(
+            key=f"{kind}:{n}",
+            kind=kind,  # type: ignore[arg-type]
+            stream_id=n,
+            ext="mp4",
+            title=title,
+            status=status,  # type: ignore[arg-type]
+            added_at=at,
+        )
+
+    saved = [
+        dl(1, "movie", "Old", "done", 1.0),
+        dl(2, "movie", "New", "done", 2.0),
+        dl(3, "movie", "Half", "queued"),
+        dl(9, "episode", "Ep", "done"),
+    ]
+    pane.set_downloads(saved)
+    tiles = pane.downloads_box.controls
+    assert [t.title.value for t in tiles] == ["New", "Old"]  # type: ignore[attr-defined]
+    await tiles[0].on_click(None)  # type: ignore[attr-defined]
+    assert played == ["New"]
+
+    pane.set_rows([])
+    pane.set_actions("7", favourites=True)
+    labels = [t.title.value for t in pane.actions_box.controls]  # type: ignore[attr-defined]
+    assert labels == ["Browse all categories", "My favourites", "Downloads", "Surprise me"]
+    for tile in pane.actions_box.controls:
+        await tile.on_click(None)  # type: ignore[attr-defined]
+    assert went == ["7", "favourites"] and to_downloads == [True] and opened == []
+    pane.set_actions("7", favourites=False)
+    assert len(pane.actions_box.controls) == 3

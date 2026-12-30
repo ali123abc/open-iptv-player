@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import random
 from collections.abc import Awaitable, Callable
 
 import flet as ft
@@ -11,11 +12,14 @@ import flet as ft
 from iptv_app.movies_home import Banner, HomeRow
 from iptv_app.theme import metrics
 from iptv_app.views.parts import poster
+from iptv_core.downloads import Download
 from iptv_core.models import Movie
 
 BANNER_HEIGHT = 300
 BANNER_SECONDS = 7
 TILE_WIDTH = 140
+SIDE_WIDTH = 270
+DOWNLOADS_SHOWN = 6
 
 OnMovie = Callable[[Movie], Awaitable[None]]
 OnCategory = Callable[[str], Awaitable[None]]
@@ -24,21 +28,127 @@ OnCategory = Callable[[str], Awaitable[None]]
 class HomePane(ft.Column):
     """Banner on top, rows below. ``set_rows`` and ``set_banners`` fill it in as data arrives."""
 
-    def __init__(self, on_open: OnMovie, on_play: OnMovie, on_see_all: OnCategory) -> None:
+    def __init__(
+        self,
+        on_open: OnMovie,
+        on_play: OnMovie,
+        on_see_all: OnCategory,
+        on_downloads: Callable[[], Awaitable[None]] | None = None,
+        on_play_download: Callable[[Download], Awaitable[None]] | None = None,
+    ) -> None:
         self.on_open = on_open
         self.on_play = on_play
         self.on_see_all = on_see_all
+        self.on_downloads = on_downloads
+        self.on_play_download = on_play_download
+        self._rows: list[HomeRow] = []
+        self._browse_first: str | None = None
         self._banners: list[Banner] = []
         self._index = 0
         self._rotate: asyncio.Task[None] | None = None
         self.banner_box = ft.Container(visible=False)
         self.rows_box = ft.Column(spacing=metrics().gap_large)
+        self.actions_box = ft.Column(spacing=metrics().gap_small)
+        self.downloads_box = ft.Column(spacing=metrics().gap_small)
+        side = ft.Column(
+            [
+                self._panel("Quick actions", self.actions_box),
+                self._panel("Downloaded", self.downloads_box),
+            ],
+            width=SIDE_WIDTH,
+            spacing=metrics().gap,
+        )
+        main = ft.Column([self.banner_box, self.rows_box], spacing=metrics().gap_large, expand=True)
         super().__init__(
-            [self.banner_box, self.rows_box],
-            spacing=metrics().gap_large,
+            [ft.Row([main, side], vertical_alignment=ft.CrossAxisAlignment.START)],
             scroll=ft.ScrollMode.AUTO,
             expand=True,
         )
+        self.set_actions(None, False)
+        self.set_downloads([])
+
+    @staticmethod
+    def _panel(title: str, body: ft.Control) -> ft.Control:
+        return ft.Container(
+            ft.Column(
+                [ft.Text(title, theme_style=ft.TextThemeStyle.TITLE_MEDIUM), body],
+                spacing=metrics().gap_small,
+            ),
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
+            border_radius=metrics().radius,
+            padding=metrics().gap,
+        )
+
+    # ---- Side panels ----------------------------------------------------------------
+
+    def set_actions(self, browse_first: str | None, favourites: bool) -> None:
+        """Quick actions: browse, favourites, downloads, and a random pick from the rows."""
+        self._browse_first = browse_first
+
+        def action(icon: str, label: str, handler: Callable[[], Awaitable[None]]) -> ft.Control:
+            async def click(_: ft.Event[ft.ListTile]) -> None:
+                await handler()
+
+            return ft.ListTile(
+                leading=ft.Icon(icon),
+                title=ft.Text(label),
+                dense=True,
+                on_click=click,
+                shape=ft.RoundedRectangleBorder(radius=metrics().radius_small),
+            )
+
+        async def browse() -> None:
+            if self._browse_first:
+                await self.on_see_all(self._browse_first)
+
+        async def starred() -> None:
+            await self.on_see_all("favourites")
+
+        async def downloads() -> None:
+            if self.on_downloads:
+                await self.on_downloads()
+
+        async def surprise() -> None:
+            pool = [m for r in self._rows if r.category_id != "continue" for m in r.movies]
+            if pool:
+                await self.on_open(random.choice(pool))  # noqa: S311  (not security related)
+
+        items = [action(ft.Icons.PLAY_ARROW, "Browse all categories", browse)]
+        if favourites:
+            items.append(action(ft.Icons.STAR_OUTLINE, "My favourites", starred))
+        if self.on_downloads:
+            items.append(action(ft.Icons.DOWNLOAD_OUTLINED, "Downloads", downloads))
+        items.append(action(ft.Icons.CASINO_OUTLINED, "Surprise me", surprise))
+        self.actions_box.controls = items
+
+    def set_downloads(self, saved: list[Download]) -> None:
+        """Saved films, newest first, that play without the stream."""
+        films = [d for d in saved if d.kind == "movie" and d.status == "done"]
+        if not films or self.on_play_download is None:
+            self.downloads_box.controls = [
+                ft.Text(
+                    "Nothing saved yet. Open a film and choose Download.",
+                    color=ft.Colors.ON_SURFACE_VARIANT,
+                    theme_style=ft.TextThemeStyle.BODY_SMALL,
+                )
+            ]
+            return
+        play = self.on_play_download
+
+        def tile(item: Download) -> ft.Control:
+            async def click(_: ft.Event[ft.ListTile]) -> None:
+                await play(item)
+
+            return ft.ListTile(
+                leading=ft.Icon(ft.Icons.PLAY_CIRCLE_OUTLINE),
+                title=ft.Text(item.title, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                subtitle=ft.Text("Watch offline"),
+                dense=True,
+                on_click=click,
+            )
+
+        shown = sorted(films, key=lambda d: d.added_at, reverse=True)[:DOWNLOADS_SHOWN]
+        self.downloads_box.controls = [tile(d) for d in shown]
 
     def close(self) -> None:
         if self._rotate:
@@ -47,6 +157,7 @@ class HomePane(ft.Column):
     # ---- Rows -----------------------------------------------------------------------
 
     def set_rows(self, rows: list[HomeRow]) -> None:
+        self._rows = rows
         self.rows_box.controls = [self._row(r) for r in rows]
 
     def _row(self, row: HomeRow) -> ft.Control:

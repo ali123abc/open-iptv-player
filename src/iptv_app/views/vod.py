@@ -27,6 +27,7 @@ from iptv_app.views.parts import (
 from iptv_app.views.parts import poster as _poster
 from iptv_app.vod_browser import CONTINUE, HOME, NOUN, VodBrowser
 from iptv_core.cache import SyncProgress
+from iptv_core.downloads import Download
 from iptv_core.models import Movie, Series
 
 SEARCH_DELAY = 0.25  # seconds of quiet typing before searching
@@ -53,6 +54,9 @@ class VodView(ft.Container):
         on_resume: Callable[[Movie | Series], Awaitable[None]] | None = None,
         on_categories_hidden: Callable[[], Awaitable[None]] | None = None,
         home: MoviesHome | None = None,
+        list_downloads: Callable[[], Awaitable[list[Download]]] | None = None,
+        play_download: Callable[[Download], Awaitable[None]] | None = None,
+        show_downloads: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.browser = browser
         self.on_categories_hidden = on_categories_hidden or do_nothing
@@ -66,7 +70,14 @@ class VodView(ft.Container):
         self._sync_task: asyncio.Task[None] | None = None
         self._home_task: asyncio.Task[None] | None = None
         self.home = home
-        self.home_pane = HomePane(self._open_movie, self._play_movie, self._select)
+        self.list_downloads = list_downloads
+        self.home_pane = HomePane(
+            self._open_movie,
+            self._play_movie,
+            self._select,
+            show_downloads,
+            play_download,
+        )
         self.home_pane.visible = False
         browser.home = home is not None
 
@@ -249,6 +260,10 @@ class VodView(ft.Container):
     async def _load_home(self, home: MoviesHome) -> None:
         """Rows first (local, quick), then the banner, whose artwork needs the server."""
         self.home_pane.set_rows(await home.rows())
+        first = next((c.category_id for c in self.browser.categories), None)
+        self.home_pane.set_actions(first, self.browser.favourites is not None)
+        if self.list_downloads is not None:
+            self.home_pane.set_downloads(await self.list_downloads())
         self._redraw()
         self.home_pane.set_banners(await home.banners())
         self._redraw()
