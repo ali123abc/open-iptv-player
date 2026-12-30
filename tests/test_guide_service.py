@@ -169,3 +169,20 @@ async def test_the_accounts_own_guide_is_used_when_no_address_is_typed(
         respx.get(own).mock(side_effect=httpx.ConnectError(f"cannot reach {own}"))
         assert await guide.refresh_if_stale(force=True) is False
     assert "demo_pass" not in caplog.text and "demo_user" not in caplog.text
+
+
+async def test_the_providers_guide_id_reaches_every_lookup(store: GuideStore) -> None:
+    guide = Guide(store, URL)
+    with respx.mock:
+        respx.get(URL).respond(content=GUIDE)
+        await guide.refresh_if_stale()
+    odd = "XX: Completely other name"
+    assert await guide.lookup([odd]) == {}
+    found = await guide.lookup([odd], {odd: "demo-news"})
+    now = found[odd].now
+    assert now is not None and now.title == "Evening Demo Bulletin"
+    window = await guide.window([odd], T18, T18 + 3600, {odd: "demo-news"})
+    assert [p.title for p in window[odd]] == ["Evening Demo Bulletin"]
+    shown: list[str] = []
+    await show_now_next(guide, odd, lambda: True, shown.append, "demo-news")
+    assert shown and "Evening Demo Bulletin" in shown[0]
