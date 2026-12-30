@@ -46,13 +46,16 @@ from iptv_core.models import Episode, LiveChannel, Movie, Series
 from iptv_core.progress import ProgressStore
 from iptv_core.progress import default_path as progress_path
 from iptv_core.recents import Recents
+from iptv_core.scores import ScoresClient, check_service
 from iptv_core.secrets import (
     SecretStoreError,
     clear_credentials,
     load_credentials,
     load_guide_url,
+    load_scores_key,
     save_credentials,
     save_guide_url,
+    save_scores_key,
 )
 from iptv_core.settings import Settings, load_settings, save_settings
 from iptv_core.updates import check as check_updates
@@ -82,6 +85,7 @@ class App:
         self.favourites: favourites.Favourites | None = None
         self.recents: Recents | None = None
         self.guide: Guide | None = None
+        self.has_scores_key = False
         self.progress: ProgressStore | None = None
         self._downloads_store: DownloadStore | None = None
         self._downloads_http: httpx.AsyncClient | None = None
@@ -124,6 +128,7 @@ class App:
         self.recents = await asyncio.to_thread(Recents, favourites.default_path(creds))
         self.progress = await asyncio.to_thread(ProgressStore, progress_path(creds))
         await self._start_downloads(creds)
+        self.has_scores_key = await asyncio.to_thread(load_scores_key) is not None
         view = self._build_home()
         self._guide_task = asyncio.create_task(self._start_guide())
         self._update_task = asyncio.create_task(self._check_for_update())
@@ -237,6 +242,9 @@ class App:
             self.set_languages,
             self.settings.hidden_categories,
             self.show_category,
+            self.has_scores_key,
+            self.set_scores_key,
+            self.check_scores,
         )
         guide_view = GuideView(
             GuideGrid(self.guide),
@@ -350,6 +358,24 @@ class App:
         await self._guide_to_screen()  # what is already stored shows at once
         if await self.guide.refresh_if_stale():
             await self._guide_to_screen()
+
+    async def set_scores_key(self, key: str) -> None:
+        try:
+            await asyncio.to_thread(save_scores_key, key)
+            self.has_scores_key = bool(key.strip())
+        except SecretStoreError:
+            self.page.show_dialog(ft.SnackBar(ft.Text("The key couldn't be saved.")))
+
+    async def check_scores(self) -> str:
+        """Trial run for Settings: what does the free plan really give? Never blocks playback."""
+        key = await asyncio.to_thread(load_scores_key)
+        if not key:
+            return "No key saved yet."
+        scores = ScoresClient(key)
+        try:
+            return (await check_service(scores)).describe()
+        finally:
+            await scores.aclose()
 
     async def _guide_to_screen(self) -> None:
         if self.live_view is not None:

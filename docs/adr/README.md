@@ -22,3 +22,4 @@ Each file records one decision: context, decision, consequences. To change a dec
 | [0016](0016-offline-downloads-as-plain-files-with-no-stored-address.md) | Offline downloads as plain files, with no stored stream address | Accepted |
 | [0017](0017-football-now-detects-live-matches-from-the-guide-then-a-short-stream-test.md) | Football now: guide candidates, then a short stream test | Accepted |
 | [0018](0018-sports-page-built-from-guide-listings.md) | Sports page built from guide listings | Accepted |
+| [0017](0017-sports-scores-from-football-data-org-free-plan.md) | Sports scores from the football-data.org free plan | Accepted |
