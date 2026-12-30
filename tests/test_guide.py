@@ -190,3 +190,13 @@ async def test_a_huge_or_endless_guide_is_refused(
         respx.get(URL).mock(side_effect=slow)
         with pytest.raises(GuideError, match="too long"):
             await store.refresh(URL)
+
+
+async def test_lookups_use_the_providers_guide_id(store: GuideStore) -> None:
+    await _loaded(store)
+    odd = "XX: Completely other name"
+    now, _ = store.now_next(odd, at=T18 + 1800, epg_id="demo-news")
+    assert now is not None and now.title == "Evening Demo Bulletin"
+    assert store.now_next(odd, at=T18 + 1800) == (None, None)
+    got = store.window([odd, "Other"], T18, T18 + 3600, {odd: "DEMO-NEWS"})
+    assert list(got) == [odd]

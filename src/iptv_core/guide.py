@@ -159,11 +159,14 @@ class GuideStore:
     # ---- Lookup -----------------------------------------------------------------------
 
     def now_next(
-        self, channel_name: str, at: float | None = None
+        self, channel_name: str, at: float | None = None, epg_id: str | None = None
     ) -> tuple[Programme | None, Programme | None]:
-        """What is on now and next on the provider channel called ``channel_name``."""
+        """What is on now and next on the provider channel called ``channel_name``.
+
+        ``epg_id`` is the guide id the provider gives the channel, tried before the name.
+        """
         try:
-            channel_id = self._match(channel_name)
+            channel_id = self._match(channel_name, epg_id)
             if channel_id is None:
                 return None, None
             at = self._clock() if at is None else at
@@ -180,19 +183,24 @@ class GuideStore:
         return None, progs[0] if progs else None
 
     def window(
-        self, channel_names: Iterable[str], start: float, end: float
+        self,
+        channel_names: Iterable[str],
+        start: float,
+        end: float,
+        epg_ids: Mapping[str, str] | None = None,
     ) -> dict[str, list[Programme]]:
         """Programmes overlapping ``[start, end)`` for each provider channel name.
 
         Names with no guide entry, or no programme in the window, are left out. Never
-        raises: a database problem gives an empty result (rule 6).
+        raises: a database problem gives an empty result (rule 6). ``epg_ids`` maps a channel
+        name to the guide id the provider gives it, which is tried before the name.
         """
         if end <= start:
             return {}
         try:
             by_id: dict[str, list[str]] = {}
             for name in dict.fromkeys(channel_names):
-                channel_id = self._match(name)
+                channel_id = self._match(name, (epg_ids or {}).get(name))
                 if channel_id is not None:
                     by_id.setdefault(channel_id, []).append(name)
             found: dict[str, list[Programme]] = {}
@@ -213,7 +221,7 @@ class GuideStore:
         except sqlite3.Error:
             return {}
 
-    def _match(self, name: str) -> str | None:
+    def _match(self, name: str, epg_id: str | None = None) -> str | None:
         matcher = self._matcher
         if matcher is None:
             generation = self._generation
@@ -225,7 +233,7 @@ class GuideStore:
             with self._lock:  # a refresh in between makes this one stale: don't keep it
                 if generation == self._generation:
                     self._matcher = matcher
-        return matcher.match(name)
+        return matcher.match(name, epg_id)
 
     def _run(self, sql: str, params: tuple[object, ...]) -> list[tuple[Any, ...]]:
         with self._lock:

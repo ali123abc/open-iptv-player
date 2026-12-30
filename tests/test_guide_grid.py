@@ -178,3 +178,11 @@ def test_odd_cells_and_times() -> None:
     assert len(cells) == 1 and cells[0].programme is None  # outside or empty: only a gap
     tiny = layout([prog(T1800, T1800 + 5)], T1800, T1800 + 3600)[0]
     assert tiny.minutes == 1  # never a zero-width block
+
+
+async def test_load_matches_on_the_providers_guide_id(grid: GuideGrid) -> None:
+    odd = LiveChannel(stream_id=9, name="XX: Another name", epg_channel_id="demo-news")
+    grid.reset([odd])
+    await grid.load()
+    assert grid.matched == 1
+    assert grid.rows[0].cells[0].programme is not None

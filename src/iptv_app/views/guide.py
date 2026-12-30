@@ -23,7 +23,8 @@ NO_CHANNELS = "Open a category in Live TV first, then come back to see its guide
 NO_GUIDE = "No guide source yet. Use the guide button above to add a guide address."
 NO_DATA = (
     "The guide has nothing for these channels in this time. If every category looks like "
-    "this, your provider may not supply guide data, or may name channels differently."
+    "this, your account has no guide. If your provider gave you a separate guide address, "
+    "add it here."
 )
 ENTER_KEYS = {"ENTER", "NUMPAD ENTER", "SELECT", " "}
 
@@ -44,6 +45,14 @@ class GuideView(ft.Container):
 
         self.status = ft.Text(color=ft.Colors.ON_SURFACE_VARIANT)
         self.message = ft.Text(color=ft.Colors.ON_SURFACE_VARIANT)
+
+        def add_address(_: ft.Event[ft.Button]) -> None:
+            on_guide_source()
+
+        # Shown with the "no guide" messages, so the way out is right where the problem is.
+        self.add_source = ft.Button(
+            "Add a guide address", icon=ft.Icons.EVENT_NOTE, on_click=add_address, visible=False
+        )
         self.time_scale = ft.Row(spacing=0)
         self.rows = ft.ListView(item_extent=ROW_HEIGHT, expand=True)
         self.marker = ft.Container(ignore_interactions=True, expand=True)
@@ -88,7 +97,7 @@ class GuideView(ft.Container):
         )
         super().__init__(
             content=ft.Column(
-                [header, self.status, self.message, self.time_scale, body],
+                [header, self.status, self.message, self.add_source, self.time_scale, body],
                 expand=True,
                 spacing=metrics().gap_small,
             ),
@@ -179,6 +188,7 @@ class GuideView(ft.Container):
                 if grid.enabled
                 else ""
             )
+        self.add_source.visible = self.message.value in (NO_GUIDE, NO_DATA)
         self._draw_marker()
         with contextlib.suppress(RuntimeError):  # not on a page (tests)
             self.update()

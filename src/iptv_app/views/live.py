@@ -311,7 +311,8 @@ class LiveView(ft.Container):
             names = [c.name for c in self.browser.channels if c.name not in self._looked_up]
             if not names:
                 break
-            self._now.update(await self.guide.lookup(names))
+            ids = {c.name: c.epg_channel_id for c in self.browser.channels if c.epg_channel_id}
+            self._now.update(await self.guide.lookup(names, ids))
             self._looked_up.update(names)
         self._show_channels()
         with contextlib.suppress(RuntimeError):  # not on screen

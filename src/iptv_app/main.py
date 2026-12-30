@@ -378,6 +378,7 @@ class App:
                         channel.name,
                         lambda: self.streams.current is player,
                         player.show_guide,
+                        channel.epg_channel_id,
                     )
                 )
 

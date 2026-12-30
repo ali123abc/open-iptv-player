@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from iptv_core import epg
-from iptv_core.epg import GuideChannel, Programme, parse_xmltv
+from iptv_core.epg import ChannelMatcher, GuideChannel, Programme, parse_xmltv
 
 GUIDE = (Path(__file__).parent / "fixtures" / "guide.xml").read_bytes()
 T18 = datetime(2026, 12, 21, 18, tzinfo=UTC).timestamp()
@@ -92,3 +92,16 @@ def test_whole_name_wins_over_stripped_prefix() -> None:
     assert m.match("CNN: Live") == "cnn-live"
     assert m.match("UK: Live") == "live"
     assert epg.normalise_name("UK | Demo News HD", strip_prefix=False) == "uk demo news"
+
+
+def test_the_providers_guide_id_is_tried_before_the_name() -> None:
+    matcher = ChannelMatcher(
+        [GuideChannel("demo-sport", ("Demo Sport",)), GuideChannel("Demo.News.us", ("Demo News",))],
+        {"Overridden": "demo-sport"},
+    )
+    assert matcher.match("Nothing like it", "demo-sport") == "demo-sport"
+    assert matcher.match("Nothing like it", " DEMO.news.US ") == "Demo.News.us"  # case, spaces
+    assert matcher.match("Demo News", "no-such-id") == "Demo.News.us"  # unknown id: the name
+    assert matcher.match("Nothing like it", "no-such-id") is None
+    assert matcher.match("Overridden", "Demo.News.us") == "demo-sport"  # an override still wins
+    assert matcher.match("Demo Sport", "") == "demo-sport"  # an empty id is no id

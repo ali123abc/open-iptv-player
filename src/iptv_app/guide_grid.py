@@ -106,7 +106,8 @@ class GuideGrid:
             self._data = {}
             return
         names = [c.name for c in self.channels]
-        self._data = await self.guide.window(names, self.start, self.end)
+        ids = {c.name: c.epg_channel_id for c in self.channels if c.epg_channel_id}
+        self._data = await self.guide.window(names, self.start, self.end, ids)
 
     @property
     def rows(self) -> list[GridRow]:

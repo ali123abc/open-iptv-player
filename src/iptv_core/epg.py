@@ -144,7 +144,7 @@ def normalise_name(name: str, *, strip_prefix: bool = True) -> str:
 
 
 class ChannelMatcher:
-    """Finds the XMLTV channel for a provider channel name.
+    """Finds the XMLTV channel for a provider channel.
 
     ``overrides`` maps a provider channel name (any case) to an XMLTV channel id and wins
     over automatic matching.
@@ -156,17 +156,26 @@ class ChannelMatcher:
         overrides: Mapping[str, str] | None = None,
     ) -> None:
         self._by_key: dict[str, str] = {}
+        self._ids: dict[str, str] = {}  # guide channel ids, by lower case
         for channel in channels:
+            self._ids.setdefault(channel.id.casefold(), channel.id)
             for name in (*channel.names, channel.id.rsplit(".", 1)[0]):
                 key = normalise_name(name)
                 if key:
                     self._by_key.setdefault(key, channel.id)
         self._overrides = {k.casefold(): v for k, v in (overrides or {}).items()}
 
-    def match(self, provider_name: str) -> str | None:
+    def match(self, provider_name: str, epg_id: str | None = None) -> str | None:
+        """The guide channel for a provider channel.
+
+        An override wins, then the guide id the provider gives the channel (the Xtream
+        ``epg_channel_id``), then the name.
+        """
         override = self._overrides.get(provider_name.casefold())
         if override:
             return override
+        if epg_id and (by_id := self._ids.get(epg_id.strip().casefold())):
+            return by_id
         # The whole name first, so "CNN: Live" is not cut to "live" when CNN is listed.
         whole = self._by_key.get(normalise_name(provider_name, strip_prefix=False))
         return whole or self._by_key.get(normalise_name(provider_name))

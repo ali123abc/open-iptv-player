@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 
 from iptv_core.epg import GuideError, Programme
@@ -85,7 +85,9 @@ class Guide:
             return False
         return True
 
-    async def lookup(self, names: Iterable[str]) -> dict[str, NowNext]:
+    async def lookup(
+        self, names: Iterable[str], epg_ids: Mapping[str, str] | None = None
+    ) -> dict[str, NowNext]:
         """Now and next for each channel name; names without a guide entry are left out."""
         if not self.url:
             return {}
@@ -94,7 +96,7 @@ class Guide:
         def run() -> dict[str, NowNext]:
             found: dict[str, NowNext] = {}
             for name in wanted:
-                now, nxt = self.store.now_next(name)
+                now, nxt = self.store.now_next(name, epg_id=(epg_ids or {}).get(name))
                 if now or nxt:
                     found[name] = NowNext(now, nxt)
             return found
@@ -106,23 +108,31 @@ class Guide:
             return {}
 
     async def window(
-        self, names: Iterable[str], start: float, end: float
+        self,
+        names: Iterable[str],
+        start: float,
+        end: float,
+        epg_ids: Mapping[str, str] | None = None,
     ) -> dict[str, list[Programme]]:
         """Programmes in ``[start, end)`` per channel name; empty on any failure (rule 6)."""
         if not self.url:
             return {}
         wanted = list(dict.fromkeys(names))
         try:
-            return await asyncio.to_thread(self.store.window, wanted, start, end)
+            return await asyncio.to_thread(self.store.window, wanted, start, end, epg_ids)
         except Exception as exc:
             log.warning("Guide window lookup failed: %s", type(exc).__name__)
             return {}
 
 
 async def show_now_next(
-    guide: Guide, name: str, still_showing: Callable[[], bool], show: Callable[[str], None]
+    guide: Guide,
+    name: str,
+    still_showing: Callable[[], bool],
+    show: Callable[[str], None],
+    epg_id: str | None = None,
 ) -> None:
     """Look up ``name`` and ``show`` its now/next line, unless the player has moved on."""
-    found = await guide.lookup([name])
+    found = await guide.lookup([name], {name: epg_id} if epg_id else None)
     if still_showing():
         show(guide_line(found.get(name)))

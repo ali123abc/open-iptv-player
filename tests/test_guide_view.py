@@ -120,6 +120,8 @@ async def test_empty_messages(store: GuideStore) -> None:
     unmatched = _view(Guide(store, URL), [OTHER], [])
     await unmatched.open()
     assert unmatched.message.value == NO_DATA
+    assert unmatched.add_source.visible and nothing.add_source.visible is False
+    assert nothing.message.value == "" and not nothing.add_source.visible
 
 
 async def test_now_marker_only_when_now_is_in_the_window(store: GuideStore) -> None:
