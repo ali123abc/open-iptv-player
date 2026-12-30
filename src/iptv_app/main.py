@@ -19,7 +19,7 @@ from iptv_app.guide_grid import GuideGrid
 from iptv_app.guide_service import Guide, show_now_next
 from iptv_app.live_browser import RECENT, FootballRunner, LiveBrowser
 from iptv_app.movies_home import MoviesHome
-from iptv_app.playback import NextUp, OneStream
+from iptv_app.playback import LIVE_MPV_OPTIONS, NextUp, OneStream
 from iptv_app.sports_service import SportsService
 from iptv_app.theme import THEMES, apply_theme, find_theme
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
@@ -491,13 +491,20 @@ class App:
             await browser.record_play(channel)  # in Recent it would reshuffle the grid's rows
         await self.play_channel(channel)
 
-    async def play_channel(self, channel: LiveChannel) -> None:
+    async def play_channel(self, channel: LiveChannel, retries: int = 0) -> None:
         self.detail_view = None  # Back returns to the channel list
         if self.client is not None:
+
+            async def reconnect(attempt: int) -> None:
+                # The same channel again; the old stream is released first (one connection).
+                await self.play_channel(channel, retries=attempt)
+
             await self.play(
                 channel.name,
                 self.client.live_url(channel.stream_id, self.settings.live_format),
                 live=True,
+                retries=retries,
+                on_drop=reconnect,
             )
             self._stop_player_guide()
             player = self.streams.current
@@ -620,6 +627,8 @@ class App:
         key: str | None = None,
         start: float = 0.0,
         next_up: NextUp | None = None,
+        retries: int = 0,
+        on_drop: Callable[[int], Awaitable[None]] | None = None,
     ) -> None:
         self._stop_player_guide()  # a line still on its way belongs to the old stream
         if self.live_view is not None:
@@ -641,8 +650,10 @@ class App:
                 start_at=start,
                 next_up=next_up,
                 autoplay_next=self.settings.autoplay_next,
+                on_drop=on_drop if live else None,
+                retries=retries,
                 mpv_options=(
-                    {}
+                    dict(LIVE_MPV_OPTIONS)
                     if live
                     else mpv_language_options(
                         self.settings.audio_language, self.settings.subtitle_language
