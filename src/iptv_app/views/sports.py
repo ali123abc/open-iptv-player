@@ -18,7 +18,7 @@ import flet as ft
 from iptv_app.guide_service import Guide, clock_time
 from iptv_app.sports_service import SportsResult, SportsService
 from iptv_app.theme import metrics
-from iptv_core.fixtures import Fixture, Highlight
+from iptv_core.fixtures import Fixture, Highlight, TeamChannel
 from iptv_core.models import LiveChannel
 
 ALL = "All football"
@@ -128,6 +128,8 @@ class SportsView(ft.Container):
         self.banner = ft.Container(height=BANNER_HEIGHT, expand=2)
         self.upcoming = ft.Container(expand=1, height=BANNER_HEIGHT)
         self.competitions = ft.Row(wrap=True, spacing=metrics().gap_small)
+        self.teams = ft.Row(spacing=metrics().gap, scroll=ft.ScrollMode.AUTO)
+        self.teams_box = ft.Column(visible=False, spacing=metrics().gap_small)
         self.highlights = ft.Row(spacing=metrics().gap, scroll=ft.ScrollMode.AUTO)
         self.highlights_box = ft.Column(visible=False, spacing=metrics().gap_small)
         self.days = ft.Row(wrap=True, spacing=metrics().gap_small)
@@ -148,6 +150,7 @@ class SportsView(ft.Container):
                         vertical_alignment=ft.CrossAxisAlignment.START,
                     ),
                     self._section("Top competitions", self.competitions),
+                    self.teams_box,
                     self.highlights_box,
                     self.days,
                     self.cards,
@@ -159,6 +162,10 @@ class SportsView(ft.Container):
             padding=metrics().margin,
             expand=True,
         )
+        self.teams_box.controls = [
+            ft.Text("Team channels", theme_style=ft.TextThemeStyle.TITLE_LARGE),
+            self.teams,
+        ]
         self.highlights_box.controls = [
             ft.Text("Highlights", theme_style=ft.TextThemeStyle.TITLE_LARGE),
             self.highlights,
@@ -263,6 +270,8 @@ class SportsView(ft.Container):
         days, comps = choices(res.fixtures, now)
         self.competitions.controls = [self._competition(n, n == self.comp) for n in [ALL, *comps]]
         self.days.controls = self._chips(days, self.day, self._pick_day) if res.fixtures else []
+        self.teams.controls = [self._team(t, now) for t in res.teams]
+        self.teams_box.visible = bool(res.teams)
         self.highlights.controls = [self._highlight(h, now) for h in res.highlights]
         self.highlights_box.visible = bool(res.highlights)
         shown = select(res.fixtures, now, self.day, self.comp)
@@ -557,6 +566,48 @@ class SportsView(ft.Container):
             border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
             border_radius=metrics().radius * 2,
             height=BANNER_HEIGHT,
+        )
+
+    def _team(self, item: TeamChannel, now: float) -> ft.Control:
+        """A club's own channel: the provider points it at the club's game, so just play it."""
+
+        async def click(_: ft.Event[ft.Container]) -> None:
+            await self.on_play(item.channel)
+
+        match = item.next_match
+        if match is None:
+            note = ""
+        elif match.on_air(now):
+            note = f"Live: {match.label}"
+        else:
+            note = f"{day_label(match.start, now)} {clock_time(match.start)}: {match.label}"
+        return ft.Container(
+            ft.Row(
+                [
+                    self._badge(item.team, False, 44),
+                    ft.Column(
+                        [
+                            ft.Text(item.team, theme_style=ft.TextThemeStyle.TITLE_MEDIUM),
+                            ft.Text(
+                                note,
+                                theme_style=ft.TextThemeStyle.BODY_SMALL,
+                                color=ft.Colors.ON_SURFACE_VARIANT,
+                                max_lines=2,
+                                overflow=ft.TextOverflow.ELLIPSIS,
+                                width=170,
+                            ),
+                        ],
+                        spacing=0,
+                    ),
+                ],
+                spacing=metrics().gap,
+            ),
+            padding=metrics().gap_small,
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
+            border=ft.Border.all(1, ft.Colors.TERTIARY) if match and match.on_air(now) else None,
+            border_radius=metrics().radius,
+            on_click=click,
+            ink=True,
         )
 
     def _highlight(self, item: Highlight, now: float) -> ft.Control:

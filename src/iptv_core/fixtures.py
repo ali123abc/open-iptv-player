@@ -185,3 +185,46 @@ def highlights(
             if key not in found or prog.start < found[key].start:
                 found[key] = Highlight(prog.title, prog.start, prog.stop, channel)
     return sorted(found.values(), key=lambda h: h.start)[:limit]
+
+
+_CLUB_WORDS = re.compile(
+    r"\b(?:fc|afc|cf|sc|ac|hd|fhd|uhd|sd|4k|tv|channel|live|club|official|1080p|720p)\b",
+    re.IGNORECASE,
+)
+
+
+def team_key(name: str) -> str:
+    """A club or channel name reduced so ``UK | Aston Villa TV HD`` equals ``Aston Villa FC``."""
+    name = name.rsplit("|", 1)[-1]
+    name = re.sub(r"[\[\(].*?[\]\)]", " ", name)
+    return re.sub(r"[^a-z0-9]+", "", _CLUB_WORDS.sub(" ", name.lower()))
+
+
+@dataclass(frozen=True)
+class TeamChannel:
+    team: str
+    channel: LiveChannel
+    next_match: Fixture | None  # the team's match on air or next to start, if the guide has one
+
+
+def team_channels(
+    channels: Iterable[LiveChannel], fixtures: Iterable[Fixture], at: float
+) -> list[TeamChannel]:
+    """Channels named after a club that plays in ``fixtures``, with that club's next match.
+
+    The provider points such a channel at whatever carries the club's game, so it is
+    offered as it is. A club with no match in the guide window is not found this way.
+    """
+    games: dict[str, list[Fixture]] = {}
+    names: dict[str, str] = {}
+    for fx in sorted(fixtures, key=lambda f: f.start):
+        for team in (fx.home, fx.away):
+            if team and fx.stop > at and (key := team_key(team)):
+                games.setdefault(key, []).append(fx)
+                names.setdefault(key, team)
+    out: dict[str, TeamChannel] = {}
+    for ch in channels:
+        key = team_key(ch.name)
+        if key in games and key not in out:
+            out[key] = TeamChannel(names[key], ch, games[key][0])
+    return sorted(out.values(), key=lambda t: (t.next_match.start if t.next_match else 0, t.team))

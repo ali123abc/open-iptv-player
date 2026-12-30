@@ -143,3 +143,16 @@ async def test_watch_with_several_channels_offers_a_list() -> None:
     controls = cast(ft.Column, shown[0].content).controls
     names = [cast(ft.TextButton, b).content for b in controls]
     assert len(names) == 2
+
+
+async def test_team_channels_row_plays_the_channel() -> None:
+    from iptv_core.fixtures import TeamChannel
+
+    played: list[LiveChannel] = []
+    team = TeamChannel("Riverview", A, fx(1, "Riverview"))
+    view = make(SportsResult([fx(1, "Riverview")], teams=[team], has_guide=True), played)
+    await view.open()
+    view.close()
+    assert view.teams_box.visible and len(view.teams.controls) == 1
+    await cast(ft.Container, view.teams.controls[0]).on_click(None)  # type: ignore[misc]
+    assert played == [A]
