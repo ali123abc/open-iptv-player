@@ -6,6 +6,7 @@ from typing import Any, cast
 
 import flet as ft
 
+from conftest import load
 from iptv_app.detail import MovieDetail
 from iptv_app.views.detail import MovieDetailView
 from iptv_app.views.downloads import EMPTY, DownloadsView, format_size, status_line
@@ -96,3 +97,40 @@ async def test_movie_download_button(client: XtreamClient) -> None:
     assert detail.extension == "mkv"
 
     assert MovieDetailView(detail, nothing, nothing).download_button.visible is False
+
+
+async def test_series_download_season_and_all(client: XtreamClient, api: Any) -> None:
+    from iptv_app.detail import SeriesDetail
+    from iptv_app.views.detail import SeriesDetailView
+    from iptv_core.models import Series
+
+    api.get("/player_api.php").respond(json=load("series_info"))
+    got: list[list[int]] = []
+
+    async def many(episodes: list[Any]) -> None:
+        got.append([e.id for e in episodes])
+
+    async def nothing(*a: Any, **k: Any) -> None: ...
+
+    view = SeriesDetailView(
+        SeriesDetail(client, Series(series_id=701, name="Demo")), nothing, nothing, None, None, many
+    )
+    await view.start()
+    season = [e.id for e in view.detail.episodes]
+    everything = [e.id for e in view._all_episodes()]
+    assert view.download_season.visible and view.download_season.content == (
+        f"Download season ({len(season)})"
+    )
+    assert len(everything) > len(season)
+    assert view.download_all.visible and view.download_all.content == (
+        f"Download all ({len(everything)})"
+    )
+    await view._download_season(cast(Any, None))
+    await view._download_all(cast(Any, None))
+    assert got == [season, everything]
+
+    plain = SeriesDetailView(
+        SeriesDetail(client, Series(series_id=701, name="Demo")), nothing, nothing
+    )
+    await plain.start()
+    assert plain.download_season.visible is False
