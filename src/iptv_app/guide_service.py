@@ -99,6 +99,19 @@ class Guide:
             log.warning("Guide lookup failed: %s", type(exc).__name__)
             return {}
 
+    async def window(
+        self, names: Iterable[str], start: float, end: float
+    ) -> dict[str, list[Programme]]:
+        """Programmes in ``[start, end)`` per channel name; empty on any failure (rule 6)."""
+        if not self.url:
+            return {}
+        wanted = list(dict.fromkeys(names))
+        try:
+            return await asyncio.to_thread(self.store.window, wanted, start, end)
+        except Exception as exc:
+            log.warning("Guide window lookup failed: %s", type(exc).__name__)
+            return {}
+
 
 async def show_now_next(
     guide: Guide, name: str, still_showing: Callable[[], bool], show: Callable[[str], None]
