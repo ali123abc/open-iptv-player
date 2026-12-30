@@ -18,6 +18,7 @@ Play = Callable[..., Awaitable[None]]
 Back = Callable[[], Awaitable[None]]
 Download = Callable[[], Awaitable[None]]
 EpisodeDownload = Callable[[Episode], Awaitable[None]]
+EpisodesDownload = Callable[[list[Episode]], Awaitable[None]]
 Star = Callable[[], Awaitable[bool]]  # toggles; returns whether it is a favourite now
 
 
@@ -301,11 +302,19 @@ class SeriesDetailView(_DetailView):
         on_back: Back,
         progress: ProgressStore | None = None,
         on_download: EpisodeDownload | None = None,
+        on_download_many: EpisodesDownload | None = None,
     ) -> None:
         super().__init__(detail.series.name, on_back)
         self.detail = detail
         self.on_play = on_play
         self.on_download = on_download
+        self.on_download_many = on_download_many
+        self.download_season = ft.OutlinedButton(
+            icon=ft.Icons.DOWNLOAD, on_click=self._download_season, visible=False, height=40
+        )
+        self.download_all = ft.OutlinedButton(
+            icon=ft.Icons.DOWNLOAD, on_click=self._download_all, visible=False, height=40
+        )
         self.store = progress
         self.saved: dict[str, Progress] = {}
         self.seasons = ft.Dropdown(
@@ -326,7 +335,10 @@ class SeriesDetailView(_DetailView):
         ]
         self.seasons.value = str(d.season) if d.season is not None else None
         self.seasons.visible = bool(d.seasons)
-        self.actions.controls = [self.seasons, self.episodes]
+        self.actions.controls = [
+            ft.Row([self.seasons, self.download_season, self.download_all], wrap=True),
+            self.episodes,
+        ]
         await self.refresh_progress()
         self._show_episodes()
         self._redraw()
@@ -352,8 +364,28 @@ class SeriesDetailView(_DetailView):
                 await self._play_episode(episodes[saved.key])
                 return
 
+    def _all_episodes(self) -> list[Episode]:
+        info = self.detail.info
+        return [e for n in info.season_numbers for e in info.episodes_in(n)] if info else []
+
     def _show_episodes(self) -> None:
         self.episodes.controls = [self._row(e) for e in self.detail.episodes]
+        here, everything = self.detail.episodes, self._all_episodes()
+        show = self.on_download_many is not None and bool(here)
+        self.download_season.visible = show
+        self.download_season.content = f"Download season ({len(here)})"
+        self.download_all.visible = show and len(everything) > len(here)
+        self.download_all.content = f"Download all ({len(everything)})"
+
+    async def _download_season(self, _: ft.Event[ft.OutlinedButton]) -> None:
+        await self._download_many(self.detail.episodes)
+
+    async def _download_all(self, _: ft.Event[ft.OutlinedButton]) -> None:
+        await self._download_many(self._all_episodes())
+
+    async def _download_many(self, episodes: list[Episode]) -> None:
+        if self.on_download_many is not None and episodes:
+            await self.on_download_many(episodes)
 
     def _row(self, episode: Episode) -> ft.Control:
         d = self.detail

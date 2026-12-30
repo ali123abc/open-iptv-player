@@ -444,12 +444,30 @@ class App:
                     )
                     await self._added_to_downloads()
 
+            async def download_episodes(episodes: list[Episode]) -> None:
+                if self.downloads is None:
+                    return
+                for episode in episodes:  # saved ones stay; failed or paused ones are queued again
+                    await self.downloads.enqueue(
+                        "episode",
+                        episode.id,
+                        episode.container_extension,
+                        series_detail.episode_title(episode),
+                        item.series_id,
+                    )
+                count = len(episodes)
+                self.page.show_dialog(
+                    ft.SnackBar(ft.Text(f"Added {count} episode{'s' if count != 1 else ''}."))
+                )
+
+            have = self.downloads is not None
             view = SeriesDetailView(
                 series_detail,
                 play,
                 self.back_to_home,
                 self.progress,
-                download_episode if self.downloads is not None else None,
+                download_episode if have else None,
+                download_episodes if have else None,
             )
         if browser is not None and browser.favourites is not None:
 
