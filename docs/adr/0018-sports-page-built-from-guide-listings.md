@@ -20,8 +20,8 @@ clock, tables and club badges need an outside service that is not connected yet.
   (rule 6).
 - The page has a banner for the main match (live, else next), an Upcoming panel, a
   competitions row that filters, highlights, and a day-by-day schedule. Motion is plain
-  Flet implicit animation (fade and slide in, a pulsing LIVE dot, floating badges, a turning
-  ball, a progress bar that fills). The ticker stops by itself when the tab leaves the screen.
+  Flet implicit animation (fade and slide in, a pulsing LIVE dot, floating badges
+  a progress bar that fills). The ticker stops by itself when the tab leaves the screen.
 - All colours are theme roles (rule 7), including the stadium made of gradients.
 - Scores, clock, table and badges are not drawn at all until a scores service gives data.
   Badges are initials in a circle; a picture takes their place later.

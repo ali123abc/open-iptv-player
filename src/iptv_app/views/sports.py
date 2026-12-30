@@ -125,12 +125,6 @@ class SportsView(ft.Container):
             bgcolor=ft.Colors.ON_TERTIARY,
             animate_opacity=ft.Animation(700, ft.AnimationCurve.EASE_IN_OUT),
         )
-        self.ball = ft.Container(
-            ft.Icon(ft.Icons.SPORTS_SOCCER, size=260, color=ft.Colors.ON_SURFACE),
-            rotate=ft.Rotate(0),
-            animate_rotation=ft.Animation(TICK * 1000, ft.AnimationCurve.LINEAR),
-            opacity=0.9,
-        )
         self.banner = ft.Container(height=BANNER_HEIGHT, expand=2)
         self.upcoming = ft.Container(expand=1, height=BANNER_HEIGHT)
         self.competitions = ft.Row(wrap=True, spacing=metrics().gap_small)
@@ -142,7 +136,6 @@ class SportsView(ft.Container):
         self._fill: ft.Container | None = None
         self._fill_to = 0
         self._times: list[tuple[ft.Text, Fixture]] = []
-        self._angle = 0.0
         super().__init__(
             content=ft.Column(
                 [
@@ -225,11 +218,9 @@ class SportsView(ft.Container):
             await self.tick()
 
     async def tick(self) -> None:
-        """One beat: pulse the LIVE dot, turn the ball, float the badges, refresh times."""
+        """One beat: pulse the LIVE dot, float the badges, refresh times."""
         self._pulse = not self._pulse
         self.dot.opacity = 0.25 if self._pulse else 1.0
-        self._angle += 0.1
-        self.ball.rotate = ft.Rotate(self._angle)
         for i, floater in enumerate(self._floaters):
             floater.offset = ft.Offset(0, -0.07 if self._pulse != bool(i % 2) else 0)
         self._tick_count += 1
@@ -359,7 +350,7 @@ class SportsView(ft.Container):
         return badge
 
     def _banner(self, fixture: Fixture, now: float) -> ft.Control:
-        """A stadium made of gradients: floodlit sky, pitch stripes and a turning ball."""
+        """A stadium made of gradients: floodlit sky, pitch stripes and floodlit glow."""
         live = fixture.on_air(now)
         n = len(fixture.channels)
         status: ft.Control
@@ -479,7 +470,6 @@ class SportsView(ft.Container):
                     sky,
                     beams,
                     pitch,
-                    ft.Container(self.ball, right=-40, bottom=-60),
                     shade,
                     ft.Container(info, left=metrics().gap_large, top=metrics().gap_large),
                 ],
