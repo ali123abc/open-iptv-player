@@ -128,6 +128,7 @@ async def test_switching_theme_with_the_real_screens_off_the_page(
 ) -> None:
     """The settings page is on screen, so Live, Movies and Series are not: none may be updated."""
     from iptv_app.views.downloads import DownloadsView
+    from iptv_app.views.guide import GuideView
     from iptv_app.views.live import LiveView
     from iptv_app.views.search import SearchView
     from iptv_app.views.vod import VodView
@@ -139,16 +140,17 @@ async def test_switching_theme_with_the_real_screens_off_the_page(
     page.add = lambda view: page.controls.append(view)
     app.client, app.catalogue = client, catalogue
     try:
-        app._build_home(selected=5)  # as after sign-in, then the Settings section opened
+        app._build_home(selected=6)  # as after sign-in, then the Settings section opened
         await app.change_theme("ident")  # raised "Control must be added to the page first"
         assert app.settings.theme == "ident" and app.live_view is app.sections[0]
         assert [type(s) for s in app.sections] == [
             LiveView,
+            GuideView,
             VodView,
             VodView,
             SearchView,
             DownloadsView,
-            type(app.sections[5]),
+            type(app.sections[6]),
         ]
         live = cast(LiveView, app.sections[0])
         assert live._started is False  # loads when its section is opened

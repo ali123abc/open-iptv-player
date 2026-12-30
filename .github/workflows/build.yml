@@ -1,5 +1,6 @@
-# Builds desktop apps. macOS is paused (issue #118): automatic runs build Windows only;
-# pick macos or both when starting this by hand.
+# Builds desktop apps. Releases build Windows only, so a release never waits for a Mac
+# runner (issue #118). A Mac build is started by hand now and then: pick macos and, to
+# publish it, give the release_tag of an existing release; the .dmg and .zip are attached.
 # Runs from a release (via release-please.yml), by hand, or on a PR
 # that changes the packaging, then checks that the packaged app starts.
 #
@@ -19,6 +20,10 @@ on:
         default: windows
       pr:
         description: PR number to comment on (blank = the open PR for this branch)
+        type: string
+        default: ""
+      release_tag:
+        description: Attach the build to this existing release, e.g. v1.0.0 (blank = don't)
         type: string
         default: ""
   pull_request:
@@ -124,9 +129,9 @@ jobs:
         shell: bash
         run: bash packaging/comment-download-link.sh
       - name: Attach to release
-        if: inputs.tag_name != ''
+        if: inputs.tag_name != '' || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag_name }}
+          TAG: ${{ inputs.tag_name || inputs.release_tag }}
         shell: bash
         run: gh release upload "$TAG" dist/* --clobber
