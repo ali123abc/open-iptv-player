@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tv generator-info-name="fake">
+  <channel id="demo-sport-1"><display-name>Demo Sport 1</display-name></channel>
+  <channel id="demo-sport-2"><display-name>Demo Sport 2</display-name></channel>
+  <channel id="demo-sport-3"><display-name>Demo Sport 3</display-name></channel>
+  <channel id="demo-sport-4"><display-name>Demo Sport 4</display-name></channel>
+  <channel id="demo-film"><display-name>Demo Film</display-name></channel>
+  <programme start="20261221180000 +0000" stop="20261221200000 +0000" channel="demo-sport-1">
+    <title>Live Football: Demo United v Demo City</title>
+  </programme>
+  <programme start="20261221180000 +0000" stop="20261221200000 +0000" channel="demo-sport-2">
+    <title>Premier League Highlights</title>
+  </programme>
+  <programme start="20261221180000 +0000" stop="20261221200000 +0000" channel="demo-sport-3">
+    <title>Champions League: Sample FC v Demo Rovers</title>
+  </programme>
+  <programme start="20261221180000 +0000" stop="20261221200000 +0000" channel="demo-sport-4">
+    <title>Demo Snooker</title>
+  </programme>
+  <programme start="20261221180000 +0000" stop="20261221200000 +0000" channel="demo-film">
+    <title>Demo Film</title>
+  </programme>
+</tv>

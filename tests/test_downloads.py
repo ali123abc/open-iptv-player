@@ -139,6 +139,19 @@ async def test_manager_downloads_and_exposes_offline_path(
         assert path and path.read_bytes() == BODY
         assert not list((tmp_path / "files").glob("*.part"))
         assert await m.offline_path("movie", 999) is None
+        assert not m.busy  # finished: the football check may use the line
+
+
+async def test_busy_while_a_transfer_runs_and_not_when_paused(
+    store: DownloadStore, tmp_path: Path
+) -> None:
+    async with serve() as http:
+        m = manager(store, tmp_path, http)
+        assert not m.busy
+        await m.enqueue("movie", 501, "mp4", "Film")
+        assert m.busy
+        await m.pause()
+        assert not m.busy
 
 
 async def test_failed_download_can_be_retried(store: DownloadStore, tmp_path: Path) -> None:

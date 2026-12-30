@@ -254,6 +254,11 @@ class DownloadManager:
         self._latest: Download | None = None
         folder.mkdir(parents=True, exist_ok=True)
 
+    @property
+    def busy(self) -> bool:
+        """True while a transfer is using the line."""
+        return self._task is not None and not self._task.done()
+
     def path_of(self, item: Download) -> Path:
         return self._folder / item.filename
 
