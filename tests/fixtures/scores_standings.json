@@ -1,0 +1,3 @@
+{"standings":[{"type":"TOTAL","table":[
+{"position":1,"team":{"id":57,"name":"Arsenal FC","shortName":"Arsenal","crest":"https://crests.example.invalid/57.png"},"playedGames":20,"points":47,"goalDifference":25},
+{"position":2,"team":{"id":61,"name":"Chelsea FC","shortName":"Chelsea","crest":null},"playedGames":"20","points":"40","goalDifference":"10"}]}]}

@@ -1,0 +1,11 @@
+{"matches":[
+{"utcDate":"2026-12-30T20:00:00Z","status":"TIMED","competition":{"name":"Premier League"},
+ "homeTeam":{"id":66,"name":"Manchester United FC","shortName":"Man United","crest":"https://crests.example.invalid/66.png"},
+ "awayTeam":{"id":73,"name":"Tottenham Hotspur FC","shortName":"Tottenham","crest":"https://crests.example.invalid/73.svg"},
+ "score":{"fullTime":{"home":null,"away":null}}},
+{"utcDate":"2026-12-28T15:00:00Z","status":"FINISHED","competition":{"name":"Premier League"},
+ "homeTeam":{"id":57,"name":"Arsenal FC","shortName":"Arsenal","crest":"https://crests.example.invalid/57.png"},
+ "awayTeam":{"id":61,"name":"Chelsea FC","shortName":"Chelsea","crest":null},
+ "score":{"fullTime":{"home":2,"away":1}}},
+{"status":"TIMED","homeTeam":{},"awayTeam":{}}
+]}
