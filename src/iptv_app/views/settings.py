@@ -27,7 +27,12 @@ class SettingsView(ft.Container):
         on_check_updates: Callable[[bool], Awaitable[None]],
         on_autoplay: Callable[[bool], Awaitable[None]],
         on_sign_out: Callable[[], Awaitable[None]],
+        has_scores_key: bool = False,
+        on_scores_key: Callable[[str], Awaitable[None]] | None = None,
+        on_scores_check: Callable[[], Awaitable[str]] | None = None,
     ) -> None:
+        self.on_scores_key = on_scores_key
+        self.on_scores_check = on_scores_check
         self.on_theme = on_theme
         self.on_check_updates = on_check_updates
         self.on_autoplay = on_autoplay
@@ -51,12 +56,38 @@ class SettingsView(ft.Container):
         self.sign_out = ft.OutlinedButton(
             "Sign out", icon=ft.Icons.LOGOUT, on_click=self._sign_out_clicked
         )
+        self.scores_key = ft.TextField(
+            label="football-data.org key" + (" (saved)" if has_scores_key else ""),
+            password=True,
+            can_reveal_password=True,
+            dense=True,
+            width=360,
+        )
+        self.scores_result = ft.Text("", selectable=True, color=ft.Colors.ON_SURFACE_VARIANT)
+        self.scores_row = ft.Column(
+            [
+                ft.Text(
+                    "Free key from football-data.org: fixtures, delayed scores, tables and "
+                    "badges. Leave empty to turn it off."
+                ),
+                ft.Row(
+                    [
+                        self.scores_key,
+                        ft.FilledButton("Save", on_click=self._scores_save),
+                        ft.OutlinedButton("Test it", on_click=self._scores_test),
+                    ]
+                ),
+                self.scores_result,
+            ],
+            spacing=metrics().gap_small,
+        )
         super().__init__(
             content=ft.Column(
                 [
                     ft.Text("Settings", theme_style=ft.TextThemeStyle.HEADLINE_LARGE),
                     self._section("Theme", self.themes),
                     self._section("Playback", self.autoplay),
+                    self._section("Sports scores", self.scores_row),
                     self._section("Updates", self.updates),
                     self._section("Account", self.sign_out),
                     self._section("About", ft.Text(ABOUT, selectable=True)),
@@ -88,6 +119,22 @@ class SettingsView(ft.Container):
 
     async def _updates(self, _: ft.Event[ft.Switch]) -> None:
         await self.on_check_updates(bool(self.updates.value))
+
+    async def _scores_save(self, _: ft.Event[ft.FilledButton]) -> None:
+        if self.on_scores_key is None:
+            return
+        await self.on_scores_key(self.scores_key.value or "")
+        self.scores_key.value = ""
+        self.scores_result.value = "Saved. Press Test it to see what comes through."
+        self.update()
+
+    async def _scores_test(self, _: ft.Event[ft.OutlinedButton]) -> None:
+        if self.on_scores_check is None:
+            return
+        self.scores_result.value = "Checking…"
+        self.update()
+        self.scores_result.value = await self.on_scores_check()
+        self.update()
 
     async def _autoplay(self, _: ft.Event[ft.Switch]) -> None:
         await self.on_autoplay(bool(self.autoplay.value))

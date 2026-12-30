@@ -90,3 +90,27 @@ def load_guide_url() -> str | None:
     except KeyringError as exc:
         log.warning("Could not read the system keychain: %s", type(exc).__name__)
         return None
+
+
+SCORES_ENTRY = "scores-key"
+
+
+def save_scores_key(key: str) -> None:
+    """Keep the football-data.org key in the keychain. An empty key removes it."""
+    try:
+        if key.strip():
+            keyring.set_password(SERVICE, SCORES_ENTRY, key.strip())
+        else:
+            keyring.delete_password(SERVICE, SCORES_ENTRY)
+    except PasswordDeleteError:
+        pass  # nothing saved
+    except KeyringError as exc:
+        raise SecretStoreError("Could not save the scores key in the system keychain") from exc
+
+
+def load_scores_key() -> str | None:
+    try:
+        return keyring.get_password(SERVICE, SCORES_ENTRY) or None
+    except KeyringError as exc:
+        log.warning("Could not read the system keychain: %s", type(exc).__name__)
+        return None
