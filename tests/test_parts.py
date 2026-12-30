@@ -24,6 +24,7 @@ def test_rail_lists_the_sections_and_marks_the_open_one() -> None:
         "Movies",
         "Series",
         "Search",
+        "Downloads",
         "Settings",
     ]
     assert rail.selected_index == 0

@@ -114,7 +114,10 @@ class XtreamClient:
         return self._stream_url("live", stream_id, fmt)
 
     def movie_url(self, movie: Movie) -> str:
-        return self._stream_url("movie", movie.stream_id, movie.container_extension)
+        return self.movie_file_url(movie.stream_id, movie.container_extension)
+
+    def movie_file_url(self, stream_id: int, container_extension: str) -> str:
+        return self._stream_url("movie", stream_id, container_extension)
 
     def episode_url(self, episode_id: int, container_extension: str) -> str:
         return self._stream_url("series", episode_id, container_extension)

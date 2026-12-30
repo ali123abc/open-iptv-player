@@ -103,12 +103,15 @@ class MovieDetail:
             _rating((i.rating if i else None) or self.movie.rating),
         )
 
-    def url(self) -> str:
+    @property
+    def extension(self) -> str:
         """Prefer the detail's container when the catalogue row only had the default."""
-        movie = self.movie
         if self.info and self.info.container_extension != "mp4":
-            movie = movie.model_copy(update={"container_extension": self.info.container_extension})
-        return self.client.movie_url(movie)
+            return self.info.container_extension
+        return self.movie.container_extension
+
+    def url(self) -> str:
+        return self.client.movie_file_url(self.movie.stream_id, self.extension)
 
 
 @dataclass
