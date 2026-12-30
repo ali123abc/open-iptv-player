@@ -186,3 +186,19 @@ def test_channels_without_a_logo_line_up_with_the_rest() -> None:
     assert isinstance(plain, ft.Container) and isinstance(with_logo, ft.Container)
     assert (plain.width, plain.height) == (with_logo.width, with_logo.height)
     assert isinstance(with_logo.content, ft.Image) and with_logo.content.error_content is not None
+
+
+async def test_rows_use_the_channels_guide_id(
+    cat: Catalogue, client: XtreamClient, guide: Guide
+) -> None:
+    odd = LiveChannel(
+        stream_id=3, name="XX: Another name", category_id="1", epg_channel_id="demo-news"
+    )
+    await cat.store("live", [Category(category_id="1", category_name="News")], {"1": [odd]})
+    view = _view(cat, client)
+    await view.browser.load_categories()
+    await view._show_categories()
+    await view.guide_updated(guide)
+    row = cast(ft.ListTile, view.channels.controls[0])
+    assert isinstance(row.subtitle, ft.Text) and row.subtitle.value == "Evening Demo Bulletin"
+    guide.store.close()

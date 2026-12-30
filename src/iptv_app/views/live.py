@@ -337,7 +337,8 @@ class LiveView(ft.Container):
             names = [c.name for c in self.browser.channels if c.name not in self._looked_up]
             if not names:
                 break
-            self._now.update(await self.guide.lookup(names))
+            ids = {c.name: c.epg_channel_id for c in self.browser.channels if c.epg_channel_id}
+            self._now.update(await self.guide.lookup(names, ids))
             self._looked_up.update(names)
         self._show_channels()
         with contextlib.suppress(RuntimeError):  # not on screen
@@ -346,11 +347,11 @@ class LiveView(ft.Container):
     def guide_dialog(self) -> ft.AlertDialog:
         field = ft.TextField(
             label="Guide (XMLTV) address",
-            hint_text="Leave empty to turn the guide off",
+            hint_text="Leave empty to use your account's own guide",
             password=True,
             can_reveal_password=True,
             autofocus=True,
-            value=self.guide.url if self.guide and self.guide.url else "",
+            value=self.guide.custom_url if self.guide and self.guide.custom_url else "",
             width=480,
         )
 
@@ -371,8 +372,8 @@ class LiveView(ft.Container):
             content=ft.Column(
                 [
                     ft.Text(
-                        "Paste an XMLTV address, such as your provider's xmltv.php link. "
-                        "It is kept in the system keychain.",
+                        "By default the app asks your account for its own guide. To use "
+                        "another, paste an XMLTV address. It is kept in the system keychain.",
                         theme_style=ft.TextThemeStyle.BODY_SMALL,
                     ),
                     field,

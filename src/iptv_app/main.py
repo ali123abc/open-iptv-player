@@ -10,14 +10,18 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
 import flet as ft
+import httpx
 
 from iptv_app.detail import MovieDetail, SeriesDetail
 from iptv_app.global_search import GlobalSearch
+from iptv_app.guide_grid import GuideGrid
 from iptv_app.guide_service import Guide, show_now_next
-from iptv_app.live_browser import LiveBrowser
+from iptv_app.live_browser import RECENT, LiveBrowser
 from iptv_app.playback import NextUp, OneStream
 from iptv_app.theme import THEMES, apply_theme, find_theme
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
+from iptv_app.views.downloads import DownloadsView
+from iptv_app.views.guide import GuideView
 from iptv_app.views.live import LiveView
 from iptv_app.views.parts import side_rail
 from iptv_app.views.player import PlayerView
@@ -28,9 +32,12 @@ from iptv_app.views.vod import VodView
 from iptv_app.vod_browser import VodBrowser, VodKind
 from iptv_core import Credentials, XtreamClient, favourites
 from iptv_core.cache import Catalogue, default_path
+from iptv_core.downloads import Download, DownloadManager, DownloadStore
+from iptv_core.downloads import default_db_path as downloads_db_path
+from iptv_core.downloads import default_folder as downloads_folder
 from iptv_core.filters import CatalogueFilter
 from iptv_core.guide import GuideStore
-from iptv_core.models import LiveChannel, Movie, Series
+from iptv_core.models import Episode, LiveChannel, Movie, Series
 from iptv_core.progress import ProgressStore
 from iptv_core.progress import default_path as progress_path
 from iptv_core.recents import Recents
@@ -57,6 +64,8 @@ def episode_note(item: Movie | Series, title: str) -> str | None:
 
 
 class App:
+    downloads: DownloadManager | None = None  # class default: tests build App without __init__
+
     def __init__(self, page: ft.Page) -> None:
         self.page = page
         self.settings: Settings = load_settings()
@@ -66,10 +75,15 @@ class App:
         self.recents: Recents | None = None
         self.guide: Guide | None = None
         self.progress: ProgressStore | None = None
+        self._downloads_store: DownloadStore | None = None
+        self._downloads_http: httpx.AsyncClient | None = None
+        self.downloads_view: DownloadsView | None = None
+        self._refresh_task: asyncio.Task[None] | None = None
         self._guide_task: asyncio.Task[None] | None = None
         self._player_guide_task: asyncio.Task[None] | None = None
         self._update_task: asyncio.Task[None] | None = None
         self.live_view: LiveView | None = None
+        self.guide_view: GuideView | None = None
         self.sections: list[ft.Control] = []
         self.section = ft.Container(expand=True)
         self.home: ft.Control | None = None
@@ -98,10 +112,58 @@ class App:
         )
         self.recents = await asyncio.to_thread(Recents, favourites.default_path(creds))
         self.progress = await asyncio.to_thread(ProgressStore, progress_path(creds))
+        await self._start_downloads(creds)
         view = self._build_home()
         self._guide_task = asyncio.create_task(self._start_guide())
         self._update_task = asyncio.create_task(self._check_for_update())
         await view.start()
+
+    async def _start_downloads(self, creds: Credentials) -> None:
+        client = self.client
+        assert client is not None
+        self._downloads_store = await asyncio.to_thread(DownloadStore, downloads_db_path(creds))
+        self._downloads_http = httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=60.0))
+
+        def url_for(item: Download) -> str:
+            if item.kind == "movie":
+                return client.movie_file_url(item.stream_id, item.ext)
+            return client.episode_url(item.stream_id, item.ext)
+
+        self.downloads = DownloadManager(
+            self._downloads_store,
+            downloads_folder(creds),
+            url_for,
+            self._downloads_http,
+            on_change=self._downloads_changed,
+        )
+        await self.downloads.resume()  # carry on with what was queued last time
+
+    def _downloads_changed(self) -> None:
+        view = self.downloads_view
+        if view is not None and self.section.content is view:
+            self._refresh_task = asyncio.create_task(view.refresh())
+
+    async def _list_downloads(self) -> list[Download]:
+        return await self._downloads_store.all() if self._downloads_store else []
+
+    async def _play_download(self, item: Download) -> None:
+        if await self._offline_file(item.key) is None:  # deleted outside the app
+            self.page.show_dialog(
+                ft.SnackBar(ft.Text("This file is missing. Delete it and download again."))
+            )
+            return
+        await self.play(item.title, "", key=item.key)  # the saved file is found from the key
+
+    async def _remove_download(self, key: str) -> None:
+        if self.downloads is not None:
+            await self.downloads.remove(key)
+
+    async def _retry_download(self, key: str) -> None:
+        if self.downloads is not None:
+            await self.downloads.retry(key)
+
+    async def _added_to_downloads(self) -> None:
+        self.page.show_dialog(ft.SnackBar(ft.Text("Added to Downloads.")))
 
     def _build_home(self, selected: int = 0) -> LiveView:
         """The rail and every section, in the theme in use. Rebuilt when the theme changes."""
@@ -127,6 +189,9 @@ class App:
             on_play=self.play_channel,
             on_open=self.open_title,
         )
+        self.downloads_view = DownloadsView(
+            self._list_downloads, self._play_download, self._remove_download, self._retry_download
+        )
         settings = SettingsView(
             self.settings.theme,
             self.settings.check_updates,
@@ -138,7 +203,22 @@ class App:
             self.settings.hidden_categories,
             self.show_category,
         )
-        self.sections = [view, self._vod_view("movie"), self._vod_view("series"), search, settings]
+        guide_view = GuideView(
+            GuideGrid(self.guide),
+            channels=lambda: list(view.browser.channels),
+            on_play=self.play_from_guide,
+            on_guide_source=lambda: self.page.show_dialog(view.guide_dialog()),
+        )
+        self.guide_view = guide_view
+        self.sections = [
+            view,
+            guide_view,
+            self._vod_view("movie"),
+            self._vod_view("series"),
+            search,
+            self.downloads_view,
+            settings,
+        ]
         self.section = ft.Container(self.sections[selected], expand=True)
         rail = side_rail(self._section_changed)
         rail.selected_index = selected
@@ -212,7 +292,8 @@ class App:
         except Exception as exc:
             log.warning("Guide unavailable: %s", type(exc).__name__)
             return
-        self.guide = Guide(store, await asyncio.to_thread(load_guide_url))
+        own = self.client.xmltv_url() if self.client is not None else None
+        self.guide = Guide(store, await asyncio.to_thread(load_guide_url), default_url=own)
         await self._guide_to_screen()  # what is already stored shows at once
         if await self.guide.refresh_if_stale():
             await self._guide_to_screen()
@@ -220,6 +301,8 @@ class App:
     async def _guide_to_screen(self) -> None:
         if self.live_view is not None:
             await self.live_view.guide_updated(self.guide)
+        if self.guide_view is not None:
+            await self.guide_view.guide_updated(self.guide)
 
     async def set_guide_source(self, url: str) -> None:
         try:
@@ -229,7 +312,7 @@ class App:
             return
         if self.guide is None:
             return
-        self.guide.url = url.strip() or None
+        self.guide.custom_url = url.strip() or None
         if self._guide_task:
             self._guide_task.cancel()
 
@@ -281,12 +364,29 @@ class App:
         view = self.sections[index]
         self.section.content = view
         self.section.update()
-        if isinstance(view, LiveView | VodView):
+        if isinstance(view, LiveView | VodView | DownloadsView):
             await view.start()
+        if isinstance(view, LiveView | VodView):
             await view.refresh_categories()  # hidden or restored since it was last shown
         elif isinstance(view, SettingsView):
             view.show_hidden()
             view.hidden_list.update()
+        elif isinstance(view, GuideView):
+            await view.open()
+
+    def guide_keys_target(self) -> GuideView | None:
+        """The Guide view when it is on screen and so should get the arrow keys."""
+        shown = bool(self.page.controls) and self.page.controls[0] is self.home
+        if shown and self.guide_view is not None and self.section.content is self.guide_view:
+            return self.guide_view
+        return None
+
+    async def play_from_guide(self, channel: LiveChannel) -> None:
+        """Play a channel picked in the Guide. Back returns to the same place in the grid."""
+        browser = self.live_view.browser if self.live_view is not None else None
+        if browser is not None and browser.category_id != RECENT:
+            await browser.record_play(channel)  # in Recent it would reshuffle the grid's rows
+        await self.play_channel(channel)
 
     async def play_channel(self, channel: LiveChannel) -> None:
         self.detail_view = None  # Back returns to the channel list
@@ -306,6 +406,7 @@ class App:
                         channel.name,
                         lambda: self.streams.current is player,
                         player.show_guide,
+                        channel.epg_channel_id,
                     )
                 )
 
@@ -341,12 +442,60 @@ class App:
             await self.play(title, url, next_up=next_up, **progress)
 
         if isinstance(item, Movie):
+            movie_detail = MovieDetail(self.client, item)
+
+            async def download_movie() -> None:
+                if self.downloads is not None:
+                    await self.downloads.enqueue(
+                        "movie", item.stream_id, movie_detail.extension, item.name
+                    )
+                    await self._added_to_downloads()
+
             view = MovieDetailView(
-                MovieDetail(self.client, item), play, self.back_to_home, self.progress
+                movie_detail,
+                play,
+                self.back_to_home,
+                self.progress,
+                download_movie if self.downloads is not None else None,
             )
         else:
+            series_detail = SeriesDetail(self.client, item)
+
+            async def download_episode(episode: Episode) -> None:
+                if self.downloads is not None:
+                    await self.downloads.enqueue(
+                        "episode",
+                        episode.id,
+                        episode.container_extension,
+                        series_detail.episode_title(episode),
+                        item.series_id,
+                    )
+                    await self._added_to_downloads()
+
+            async def download_episodes(episodes: list[Episode]) -> None:
+                if self.downloads is None:
+                    return
+                for episode in episodes:  # saved ones stay; failed or paused ones are queued again
+                    await self.downloads.enqueue(
+                        "episode",
+                        episode.id,
+                        episode.container_extension,
+                        series_detail.episode_title(episode),
+                        item.series_id,
+                    )
+                count = len(episodes)
+                self.page.show_dialog(
+                    ft.SnackBar(ft.Text(f"Added {count} episode{'s' if count != 1 else ''}."))
+                )
+
+            have = self.downloads is not None
             view = SeriesDetailView(
-                SeriesDetail(self.client, item), play, self.back_to_home, self.progress
+                series_detail,
+                play,
+                self.back_to_home,
+                self.progress,
+                download_episode if have else None,
+                download_episodes if have else None,
             )
         if browser is not None and browser.favourites is not None:
 
@@ -370,6 +519,10 @@ class App:
         next_up: NextUp | None = None,
     ) -> None:
         self._stop_player_guide()  # a line still on its way belongs to the old stream
+        offline = await self._offline_file(key)
+        url = offline or url
+        if self.downloads is not None and offline is None:
+            await self.downloads.pause()  # the line allows one stream: playback gets it
 
         async def open_player() -> PlayerView:
             # Runs only after the previous stream has been released.
@@ -394,10 +547,25 @@ class App:
             await self.back_from_player()
             self.page.show_dialog(ft.SnackBar(ft.Text("The player couldn't start.")))
 
+    async def _offline_file(self, key: str | None) -> str | None:
+        """The downloaded copy of a film or episode, if there is one."""
+        if self.downloads is None or not key:
+            return None
+        kind, _, number = key.partition(":")
+        if kind not in ("movie", "episode") or not number.isdigit():
+            return None
+        path = await self.downloads.offline_path(kind, int(number))
+        return str(path) if path else None
+
+    async def _resume_downloads(self) -> None:
+        if self.downloads is not None:
+            await self.downloads.resume()
+
     async def back_from_player(self) -> None:
         """Back to the movie or series page the stream came from, else the home view."""
         self._stop_player_guide()
         await self.streams.close()  # the player saves where it stopped as it is released
+        await self._resume_downloads()
         if self.detail_view is not None:
             refresh = getattr(self.detail_view, "refresh_progress", None)
             if refresh is not None:
@@ -409,6 +577,7 @@ class App:
     async def back_to_home(self) -> None:
         self.detail_view = None
         await self.streams.close()
+        await self._resume_downloads()
         if self.home is not None:
             self.show(self.home)
         if isinstance(self.section.content, VodView):
@@ -429,10 +598,20 @@ class App:
             self._update_task.cancel()
             self._update_task = None
         await self.streams.close()
+        if self.downloads is not None:
+            await self.downloads.pause()
+            self.downloads = None
+        if self._downloads_http is not None:
+            await self._downloads_http.aclose()
+            self._downloads_http = None
+        if self._downloads_store is not None:
+            self._downloads_store.close()
+            self._downloads_store = None
+        self.downloads_view = None
         for section in self.sections:
             if isinstance(section, VodView | SearchView):
                 section.close()
-        self.live_view = self.home = self.detail_view = None
+        self.live_view = self.guide_view = self.home = self.detail_view = None
         self.sections = []
         if self.client:
             await self.client.aclose()
@@ -489,6 +668,8 @@ async def main(page: ft.Page) -> None:
         player = app.streams.current
         if isinstance(player, PlayerView):
             await player.handle_key(e.key, e.ctrl, e.alt, e.meta)
+        elif (guide := app.guide_keys_target()) is not None and not (e.ctrl or e.alt or e.meta):
+            await guide.handle_key(e.key)
 
     page.on_keyboard_event = on_key
     page.on_close = on_close

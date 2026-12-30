@@ -32,9 +32,11 @@ def test_sign_in_shows_live_tv_categories(page: Page, login: tuple[str, str, str
 def test_open_a_live_category_and_channel(page: Page, login: tuple[str, str, str]) -> None:
     sign_in(page, *login)
     page.get_by_role("button", name="Demo | Sport").click()
-    channel = page.get_by_role("button", name="Demo Sport One").first
+    # a button, or a progress bar once the guide has loaded
+    channel = page.get_by_label("Demo Sport One").first
     expect(channel).to_be_visible()
-    channel.click(position={"x": 100, "y": 20})  # on the name, away from the favourite star
+    # on the name, away from the favourite star; forced, as the guide's bar sits over the row
+    channel.click(position={"x": 100, "y": 20}, force=True)
     wait_until_playing(page)
 
 
@@ -86,3 +88,17 @@ def test_reopening_a_movie_resumes_near_the_saved_position(
     page.wait_for_function("window.__media.length", timeout=20_000)
     page.wait_for_timeout(3000)
     assert abs(media_time(page) - saved) < 10, media_time(page)
+
+
+def test_guide_tab_shows_programmes_and_plays_a_channel(
+    page: Page, login: tuple[str, str, str]
+) -> None:
+    sign_in(page, *login)
+    page.get_by_role("button", name="Demo | News").click()
+    # No guide address typed in: the app asks the account for its own guide, so the
+    # channel row already says what is on.
+    expect(page.get_by_label("Demo News One Demo Bulletin").first).to_be_visible()
+    open_section(page, "Guide")
+    expect(page.get_by_text("Demo Bulletin").first).to_be_visible()
+    page.keyboard.press("Enter")  # OK on the selected programme plays its channel
+    wait_until_playing(page)

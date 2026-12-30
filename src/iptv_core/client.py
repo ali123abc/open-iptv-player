@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Literal
+from urllib.parse import urlencode
 
 import httpx
 from pydantic import TypeAdapter
@@ -113,10 +114,19 @@ class XtreamClient:
         return self._stream_url("live", stream_id, fmt)
 
     def movie_url(self, movie: Movie) -> str:
-        return self._stream_url("movie", movie.stream_id, movie.container_extension)
+        return self.movie_file_url(movie.stream_id, movie.container_extension)
+
+    def movie_file_url(self, stream_id: int, container_extension: str) -> str:
+        return self._stream_url("movie", stream_id, container_extension)
 
     def episode_url(self, episode_id: int, container_extension: str) -> str:
         return self._stream_url("series", episode_id, container_extension)
+
+    def xmltv_url(self) -> str:
+        """The account's own guide address. It holds the login: never log or store it."""
+        c = self._creds
+        query = urlencode({"username": c.username, "password": c.password})
+        return f"{c.server_url}/xmltv.php?{query}"
 
     def _stream_url(self, kind: str, stream_id: int, ext: str) -> str:
         c = self._creds

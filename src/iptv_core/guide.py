@@ -9,11 +9,12 @@ channel or an empty store gives ``(None, None)``.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import sqlite3
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import timedelta
 from pathlib import Path
 from typing import IO, Any
@@ -28,6 +29,8 @@ APP_NAME = "open-iptv-player"
 GUIDE_TTL = timedelta(hours=6)
 KEEP_PAST = timedelta(hours=2)
 KEEP_AHEAD = timedelta(days=2)
+MAX_DOWNLOAD = 400 * 1024 * 1024  # bytes; a guide this big is not one we want
+DOWNLOAD_DEADLINE = 300.0  # seconds in all, however slowly the provider sends
 
 _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS channels (id TEXT PRIMARY KEY, names TEXT NOT NULL);"
@@ -41,6 +44,27 @@ _SCHEMA = (
 def default_path() -> Path:
     """The guide is not tied to an account, so one file serves them all."""
     return user_data_path(APP_NAME, appauthor=False, ensure_exists=True) / "guide.sqlite3"
+
+
+async def _download(client: httpx.AsyncClient, url: str, tmp: IO[bytes]) -> None:
+    for _ in range(2):  # an empty body is sent now and then: ask again once
+        tmp.seek(0)
+        tmp.truncate()
+        async with client.stream("GET", url, follow_redirects=True) as resp:
+            if resp.status_code >= 400:
+                raise GuideError(f"Guide source returned HTTP {resp.status_code}")
+            async for chunk in resp.aiter_bytes():
+                tmp.write(chunk)
+                if tmp.tell() > MAX_DOWNLOAD:
+                    raise GuideError("Guide download is too large")
+        if tmp.tell():
+            break
+
+
+@contextlib.contextmanager
+def _spool() -> Iterator[IO[bytes]]:
+    with tempfile.TemporaryFile() as tmp:
+        yield tmp
 
 
 class GuideStore:
@@ -84,19 +108,13 @@ class GuideStore:
         """
         client = http or httpx.AsyncClient(timeout=60)
         try:
-            with tempfile.TemporaryFile() as tmp:
-                for _ in range(2):
-                    tmp.seek(0)
-                    tmp.truncate()
-                    async with client.stream("GET", url, follow_redirects=True) as resp:
-                        if resp.status_code >= 400:
-                            raise GuideError(f"Guide source returned HTTP {resp.status_code}")
-                        async for chunk in resp.aiter_bytes():
-                            tmp.write(chunk)
-                    if tmp.tell():
-                        break
+            with _spool() as tmp:
+                async with asyncio.timeout(DOWNLOAD_DEADLINE):
+                    await _download(client, url, tmp)
                 tmp.seek(0)
                 await asyncio.to_thread(self._store, tmp)
+        except TimeoutError:
+            raise GuideError("Guide download took too long") from None
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             raise GuideError(f"Guide download failed: {redact(str(exc))}") from None
         except GuideError:
@@ -141,11 +159,14 @@ class GuideStore:
     # ---- Lookup -----------------------------------------------------------------------
 
     def now_next(
-        self, channel_name: str, at: float | None = None
+        self, channel_name: str, at: float | None = None, epg_id: str | None = None
     ) -> tuple[Programme | None, Programme | None]:
-        """What is on now and next on the provider channel called ``channel_name``."""
+        """What is on now and next on the provider channel called ``channel_name``.
+
+        ``epg_id`` is the guide id the provider gives the channel, tried before the name.
+        """
         try:
-            channel_id = self._match(channel_name)
+            channel_id = self._match(channel_name, epg_id)
             if channel_id is None:
                 return None, None
             at = self._clock() if at is None else at
@@ -161,7 +182,46 @@ class GuideStore:
             return progs[0], progs[1] if len(progs) > 1 else None
         return None, progs[0] if progs else None
 
-    def _match(self, name: str) -> str | None:
+    def window(
+        self,
+        channel_names: Iterable[str],
+        start: float,
+        end: float,
+        epg_ids: Mapping[str, str] | None = None,
+    ) -> dict[str, list[Programme]]:
+        """Programmes overlapping ``[start, end)`` for each provider channel name.
+
+        Names with no guide entry, or no programme in the window, are left out. Never
+        raises: a database problem gives an empty result (rule 6). ``epg_ids`` maps a channel
+        name to the guide id the provider gives it, which is tried before the name.
+        """
+        if end <= start:
+            return {}
+        try:
+            by_id: dict[str, list[str]] = {}
+            for name in dict.fromkeys(channel_names):
+                channel_id = self._match(name, (epg_ids or {}).get(name))
+                if channel_id is not None:
+                    by_id.setdefault(channel_id, []).append(name)
+            found: dict[str, list[Programme]] = {}
+            ids = list(by_id)
+            for i in range(0, len(ids), 500):  # stay under SQLite's variable limit
+                chunk = ids[i : i + 500]
+                marks = ",".join("?" * len(chunk))
+                sql = (
+                    "SELECT channel_id, start, stop, title, description FROM programmes"  # noqa: S608
+                    f" WHERE channel_id IN ({marks}) AND stop > ? AND start < ?"
+                    " ORDER BY channel_id, start"
+                )
+                rows = self._run(sql, (*chunk, start, end))
+                for row in rows:
+                    for name in by_id[row[0]]:
+                        found.setdefault(name, []).append(Programme(*row))
+            return found
+        except sqlite3.Error:
+            return {}
+
+    def _match(self, name: str, epg_id: str | None = None) -> str | None:
         matcher = self._matcher
         if matcher is None:
             generation = self._generation
@@ -173,7 +233,7 @@ class GuideStore:
             with self._lock:  # a refresh in between makes this one stale: don't keep it
                 if generation == self._generation:
                     self._matcher = matcher
-        return matcher.match(name)
+        return matcher.match(name, epg_id)
 
     def _run(self, sql: str, params: tuple[object, ...]) -> list[tuple[Any, ...]]:
         with self._lock:
