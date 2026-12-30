@@ -1,5 +1,6 @@
 # Keeps a release PR up to date from Conventional Commits. Merging it tags a release,
-# which then builds the macOS and Windows apps and attaches them to the release.
+# which then builds the Windows app and attaches it. Mac builds are started by hand
+# (Build apps, release_tag) so a release never waits on them.
 name: Release
 
 on:
