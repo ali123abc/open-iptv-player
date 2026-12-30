@@ -6,12 +6,13 @@ The app checks for newer releases once a day and links you to them (ADR 0014).
 
 The builds are not signed yet (issue #73), so the first launch needs one extra step.
 
-## macOS (paused, 0.3.0 only)
+## macOS (occasional builds)
 
-Version 1.0 is Windows only. The last release with a Mac app is
-[0.3.0](https://github.com/ali123abc/open-iptv-player/releases/tag/open-iptv-player-v0.3.0).
-On an older Intel MacBook its video flashes and lags badly (issue #118). Mac work resumes
-when it can be tested on a newer Apple silicon Mac.
+Mac builds are published now and then, not with every release, so the newest release may
+not have one. Look for `Open-IPTV-Player-<version>-macos.dmg` among the release's files; the
+latest Mac build is on the
+[releases page](https://github.com/ali123abc/open-iptv-player/releases). It is built for
+Apple silicon. An older Intel MacBook flashes and lags badly (issue #118).
 
 1. Download `Open-IPTV-Player-<version>-macos.dmg` and open it.
 2. Drag **Open IPTV Player** onto the **Applications** shortcut.
@@ -48,3 +49,9 @@ run `open-iptv-player.exe`.
 
 Sign in with your provider's server address, username and password. They are stored in
 the system keychain (macOS Keychain or Windows Credential Manager), never in a file.
+
+## For maintainers: publishing a Mac build
+
+Releases build Windows only, so they never wait on a Mac runner. To attach a Mac build to an
+existing release: Actions > Build apps > Run workflow, choose `macos`, and set `release_tag`
+(for example `open-iptv-player-v1.0.0`). The `.dmg` and `.zip` are added to that release.
