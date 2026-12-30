@@ -19,7 +19,7 @@ import shutil
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
@@ -245,10 +245,12 @@ class DownloadManager:
         *,
         on_change: Callable[[], None] | None = None,
         free_space: Callable[[Path], int] | None = None,
+        before_transfer: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._store, self._folder, self._url_for, self._http = store, folder, url_for, http
         self._on_change = on_change or (lambda: None)
         self._free_space = free_space
+        self._before_transfer = before_transfer  # e.g. close a test stream first
         self._task: asyncio.Task[None] | None = None
         self._paused = False
         self._latest: Download | None = None
@@ -328,6 +330,8 @@ class DownloadManager:
             queue = [d for d in await self._store.all() if d.status in ("queued", "downloading")]
             if not queue:
                 return
+            if self._before_transfer is not None:
+                await self._before_transfer()
             await self._one(queue[0])
 
     async def _one(self, item: Download) -> None:

@@ -154,6 +154,31 @@ async def test_busy_while_a_transfer_runs_and_not_when_paused(
         assert not m.busy
 
 
+async def test_before_transfer_runs_before_a_download_starts(
+    store: DownloadStore, tmp_path: Path
+) -> None:
+    calls: list[str] = []
+
+    async def before() -> None:
+        calls.append("before")
+        assert await store.get("movie:501") is not None
+        got = await store.get("movie:501")
+        assert got and got.status == "queued"  # nothing has been fetched yet
+
+    async with serve() as http:
+        m = DownloadManager(
+            store,
+            tmp_path / "files",
+            lambda d: URL,
+            http,
+            free_space=PLENTY,
+            before_transfer=before,
+        )
+        await m.enqueue("movie", 501, "mp4", "Film")
+        await settle(m)
+    assert calls == ["before"]
+
+
 async def test_failed_download_can_be_retried(store: DownloadStore, tmp_path: Path) -> None:
     async with serve(status=403) as http:
         m = manager(store, tmp_path, http)

@@ -55,7 +55,9 @@ def service(
         opened.append(n)
         return n in alive
 
-    checker = LiveChecker(probe, lambda: idle, lambda c: f"http://x.invalid/{c.stream_id}")
+    checker = LiveChecker(
+        probe, lambda: idle, lambda c: f"http://xtream.example.invalid/{c.stream_id}"
+    )
     return FootballNow(cat, lambda: guide, checker, clock=lambda: T1830)
 
 

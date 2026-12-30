@@ -6,12 +6,14 @@ import httpx
 import pytest
 import respx
 
+from iptv_core import football
 from iptv_core.epg import Programme
 from iptv_core.football import (
     Candidate,
     LiveChecker,
     candidates,
     is_football,
+    on_air,
     stream_is_live,
 )
 from iptv_core.models import LiveChannel
@@ -169,3 +171,23 @@ async def test_empty_body_is_retried_once() -> None:
         )
         assert await stream_is_live(http, URL.format(1))
         assert route.call_count == 2
+
+
+def test_on_air_start_is_inclusive_and_stop_exclusive() -> None:
+    p = prog("x", 100.0, 200.0)
+    assert on_air(p, 100.0) and not on_air(p, 200.0) and not on_air(None, 100.0)
+
+
+async def test_probe_rejects_json_errors_and_server_trouble_and_slow_streams(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(football, "PROBE_TIMEOUT", 0.05)
+    async with httpx.AsyncClient() as http, respx.mock:
+        respx.get(URL.format(1)).respond(
+            200, content=b"{}", headers={"content-type": "application/json"}
+        )
+        respx.get(URL.format(2)).respond(403)
+        respx.get(URL.format(3)).respond(503)
+        respx.get(URL.format(4)).mock(side_effect=httpx.ReadTimeout("slow"))
+        for n in (1, 2, 3, 4):
+            assert not await stream_is_live(http, URL.format(n))

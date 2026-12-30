@@ -142,6 +142,7 @@ class App:
             url_for,
             self._downloads_http,
             on_change=self._downloads_changed,
+            before_transfer=self._stop_football,
         )
         await self.downloads.resume()  # carry on with what was queued last time
 
@@ -366,7 +367,12 @@ class App:
             on_resume=self.resume_title,
         )
 
+    async def _stop_football(self) -> None:
+        if self.live_view is not None:
+            await self.live_view.stop_football()
+
     async def _section_changed(self, e: ft.Event[ft.NavigationRail]) -> None:
+        await self._stop_football()  # a test stream must not outlast the Live TV screen
         index = e.control.selected_index or 0
         view = self.sections[index]
         self.section.content = view
