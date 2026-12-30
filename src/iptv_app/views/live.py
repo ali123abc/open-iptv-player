@@ -320,11 +320,11 @@ class LiveView(ft.Container):
     def guide_dialog(self) -> ft.AlertDialog:
         field = ft.TextField(
             label="Guide (XMLTV) address",
-            hint_text="Leave empty to turn the guide off",
+            hint_text="Leave empty to use your account's own guide",
             password=True,
             can_reveal_password=True,
             autofocus=True,
-            value=self.guide.url if self.guide and self.guide.url else "",
+            value=self.guide.custom_url if self.guide and self.guide.custom_url else "",
             width=480,
         )
 
@@ -345,8 +345,8 @@ class LiveView(ft.Container):
             content=ft.Column(
                 [
                     ft.Text(
-                        "Paste an XMLTV address, such as your provider's xmltv.php link. "
-                        "It is kept in the system keychain.",
+                        "By default the app asks your account for its own guide. To use "
+                        "another, paste an XMLTV address. It is kept in the system keychain.",
                         theme_style=ft.TextThemeStyle.BODY_SMALL,
                     ),
                     field,

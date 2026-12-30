@@ -151,3 +151,21 @@ async def test_line_goes_only_to_the_player_still_showing(store: GuideStore) -> 
     assert len(shown) == 1  # the user moved on: the old channel's line is dropped
     await show_now_next(Guide(store, None), "UK | Demo News HD", lambda: True, shown.append)
     assert shown[-1] == ""  # no guide: the line stays hidden
+
+
+async def test_the_accounts_own_guide_is_used_when_no_address_is_typed(
+    store: GuideStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    own = "https://guide.example.invalid/xmltv.php?username=demo_user&password=demo_pass"
+    guide = Guide(store, None, default_url=own)
+    assert guide.enabled and guide.url == own and guide.custom_url is None
+    with respx.mock, caplog.at_level(logging.WARNING):
+        route = respx.get(own).respond(content=GUIDE)
+        assert await guide.refresh_if_stale() is True
+        assert route.call_count == 1
+        guide.custom_url = "https://other.example.invalid/guide.xml"  # a typed address wins
+        assert guide.url == guide.custom_url
+        guide.custom_url = None
+        respx.get(own).mock(side_effect=httpx.ConnectError(f"cannot reach {own}"))
+        assert await guide.refresh_if_stale(force=True) is False
+    assert "demo_pass" not in caplog.text and "demo_user" not in caplog.text

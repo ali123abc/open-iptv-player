@@ -55,9 +55,15 @@ def guide_line(info: NowNext | None) -> str:
 
 
 class Guide:
-    def __init__(self, store: GuideStore, url: str | None) -> None:
+    def __init__(self, store: GuideStore, url: str | None, default_url: str | None = None) -> None:
         self.store = store
-        self.url = url
+        self.custom_url = url  # an address the person typed in; kept in the keychain
+        self.default_url = default_url  # the account's own xmltv.php, built and never stored
+
+    @property
+    def url(self) -> str | None:
+        """What to download: the typed-in address, else the account's own guide."""
+        return self.custom_url or self.default_url
 
     @property
     def enabled(self) -> bool:

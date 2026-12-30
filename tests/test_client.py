@@ -5,7 +5,7 @@ import pytest
 import respx
 
 from conftest import load
-from iptv_core import AuthError, XtreamClient, XtreamError
+from iptv_core import AuthError, Credentials, XtreamClient, XtreamError
 from iptv_core.models import Movie, MovieInfo, SeriesInfo
 
 
@@ -277,3 +277,11 @@ async def test_series_info_rejected_login(client: XtreamClient, api: respx.MockR
     api.get("/player_api.php").respond(401)
     with pytest.raises(AuthError):
         await client.series_info(701)
+
+
+def test_xmltv_url_is_the_accounts_own_guide(client: XtreamClient) -> None:
+    assert client.xmltv_url() == (
+        "http://xtream.example.invalid:8080/xmltv.php?username=demo_user&password=demo_pass"
+    )
+    odd = XtreamClient(Credentials("http://xtream.example.invalid", "demo user", "p&ss/1 é"))
+    assert odd.xmltv_url().endswith("?username=demo+user&password=p%26ss%2F1+%C3%A9")

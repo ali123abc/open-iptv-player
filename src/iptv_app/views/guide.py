@@ -20,10 +20,10 @@ from iptv_core.models import LiveChannel
 CHANNEL_WIDTH = 220
 ROW_HEIGHT = 72
 NO_CHANNELS = "Open a category in Live TV first, then come back to see its guide."
-NO_GUIDE = "No guide yet. Use the guide button above to add your guide address."
+NO_GUIDE = "No guide source yet. Use the guide button above to add a guide address."
 NO_DATA = (
     "The guide has nothing for these channels in this time. If every category looks like "
-    "this, your provider may not supply guide data."
+    "this, your provider may not supply guide data, or may name channels differently."
 )
 ENTER_KEYS = {"ENTER", "NUMPAD ENTER", "SELECT", " "}
 

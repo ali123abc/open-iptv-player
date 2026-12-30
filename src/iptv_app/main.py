@@ -222,7 +222,8 @@ class App:
         except Exception as exc:
             log.warning("Guide unavailable: %s", type(exc).__name__)
             return
-        self.guide = Guide(store, await asyncio.to_thread(load_guide_url))
+        own = self.client.xmltv_url() if self.client is not None else None
+        self.guide = Guide(store, await asyncio.to_thread(load_guide_url), default_url=own)
         await self._guide_to_screen()  # what is already stored shows at once
         if await self.guide.refresh_if_stale():
             await self._guide_to_screen()
@@ -241,7 +242,7 @@ class App:
             return
         if self.guide is None:
             return
-        self.guide.url = url.strip() or None
+        self.guide.custom_url = url.strip() or None
         if self._guide_task:
             self._guide_task.cancel()
 
