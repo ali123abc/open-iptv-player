@@ -105,3 +105,26 @@ def test_the_providers_guide_id_is_tried_before_the_name() -> None:
     assert matcher.match("Nothing like it", "no-such-id") is None
     assert matcher.match("Overridden", "Demo.News.us") == "demo-sport"  # an override still wins
     assert matcher.match("Demo Sport", "") == "demo-sport"  # an empty id is no id
+
+
+def test_a_plus_one_channel_sharing_its_base_channels_id_keeps_its_own_guide() -> None:
+    matcher = ChannelMatcher(
+        [
+            GuideChannel("Demo.News.us", ("Demo News",)),
+            GuideChannel("Demo.News.plus1.us", ("Demo News +1",)),
+            GuideChannel("Other.us", ("Other",)),
+        ]
+    )
+    assert matcher.match("UK | Demo News +1", "Demo.News.us") == "Demo.News.plus1.us"
+    assert matcher.match("UK | Demo News", "Demo.News.us") == "Demo.News.us"
+    # a +1 line whose own id is the +1 guide channel is fine too
+    assert matcher.match("Odd name +1", "Demo.News.plus1.us") == "Demo.News.plus1.us"
+    # no +1 channel in the guide: better nothing than the base channel an hour out
+    assert matcher.match("Other +1", "Other.us") is None
+
+
+def test_junk_ids_and_untidy_guide_ids() -> None:
+    matcher = ChannelMatcher([GuideChannel(" 0 ", ("Zero",)), GuideChannel(" Spaced.id ", ())])
+    assert matcher.match("Nothing", "0") is None  # a placeholder, not an id
+    assert matcher.match("Nothing", "none") is None
+    assert matcher.match("Nothing", "spaced.ID") == " Spaced.id "

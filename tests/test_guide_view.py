@@ -120,7 +120,7 @@ async def test_empty_messages(store: GuideStore) -> None:
     unmatched = _view(Guide(store, URL), [OTHER], [])
     await unmatched.open()
     assert unmatched.message.value == NO_DATA
-    assert unmatched.add_source.visible and nothing.add_source.visible is False
+    assert unmatched.add_source.visible
     assert nothing.message.value == "" and not nothing.add_source.visible
 
 
@@ -176,3 +176,24 @@ async def test_guide_going_away_and_updates_before_opening(store: GuideStore) ->
     await view.open()
     await view.guide_updated(None)
     assert view.message.value == NO_GUIDE
+
+
+async def test_the_add_address_button_shows_with_no_guide_and_opens_the_dialog(
+    store: GuideStore,
+) -> None:
+    opened: list[int] = []
+
+    async def play(channel: LiveChannel) -> None:
+        return None
+
+    view = GuideView(
+        GuideGrid(None, clock=lambda: T1830), lambda: [NEWS], play, lambda: opened.append(1)
+    )
+    view.update = lambda: None  # type: ignore[method-assign]
+    await view.open()
+    assert view.message.value == NO_GUIDE and view.add_source.visible
+    assert view.add_source.on_click is not None
+    view.add_source.on_click(None)  # type: ignore[arg-type]
+    assert opened == [1]
+    await view.guide_updated(Guide(store, URL))  # a guide with data: the button goes
+    assert not view.add_source.visible

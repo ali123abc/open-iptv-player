@@ -127,6 +127,7 @@ _QUALITY = re.compile(
     r"\b(uhd|fhd|hd|sd|4k|8k|hevc|h\.?26[45]|1080p?|720p?|50fps|60fps|raw|backup)\b",
     re.IGNORECASE,
 )
+_NO_ID = {"", "0", "-", "none", "null", "n/a", "na"}  # what lines send for no guide id
 _NON_WORD = re.compile(r"[^\w+]+")
 
 
@@ -157,8 +158,11 @@ class ChannelMatcher:
     ) -> None:
         self._by_key: dict[str, str] = {}
         self._ids: dict[str, str] = {}  # guide channel ids, by lower case
+        self._shifted: set[str] = set()  # ids of "+1" style guide channels
         for channel in channels:
-            self._ids.setdefault(channel.id.casefold(), channel.id)
+            if any("+" in normalise_name(n) for n in (*channel.names, channel.id)):
+                self._shifted.add(channel.id)
+            self._ids.setdefault(channel.id.strip().casefold(), channel.id)
             for name in (*channel.names, channel.id.rsplit(".", 1)[0]):
                 key = normalise_name(name)
                 if key:
@@ -174,8 +178,20 @@ class ChannelMatcher:
         override = self._overrides.get(provider_name.casefold())
         if override:
             return override
-        if epg_id and (by_id := self._ids.get(epg_id.strip().casefold())):
+        # A "+1" channel often shares its base channel's id: its name tells them apart.
+        timeshift = "+" in normalise_name(provider_name)
+        by_id = None
+        if epg_id and epg_id.strip().casefold() not in _NO_ID:
+            by_id = self._ids.get(epg_id.strip().casefold())
+        if by_id and not timeshift:
             return by_id
+        by_name = self._by_name(provider_name)
+        if by_name:
+            return by_name
+        # Only a shared id that names a "+1" channel itself may stand in for the name.
+        return by_id if by_id in self._shifted else None
+
+    def _by_name(self, provider_name: str) -> str | None:
         # The whole name first, so "CNN: Live" is not cut to "live" when CNN is listed.
         whole = self._by_key.get(normalise_name(provider_name, strip_prefix=False))
         return whole or self._by_key.get(normalise_name(provider_name))
