@@ -16,7 +16,7 @@ and talk shows as football (rule 6: the guide may be missing or wrong).
   (title must name football and not look like a replay, highlights or talk show). A channel
   with no current programme falls back to a football keyword in its name.
 - Each candidate is confirmed by opening its stream, reading a few KB and closing it. One
-  test at a time, at most 12 per run, results remembered for five minutes.
+  test at a time, at most 12 per batch (batches repeat until all are checked or the line is needed), results remembered for five minutes.
 - Tests run only while nothing plays and no download transfers. Starting playback cancels a
   running check and waits for its stream to close before the player opens.
 - The group is a pseudo category ("Football now") that fills as channels are confirmed.
@@ -33,6 +33,6 @@ and talk shows as football (rule 6: the guide may be missing or wrong).
 
 - Words in `NOT_LIVE` can hide a real match titled with them (for example "Show"); the
   list is a constant to tune.
-- With the cap, a long candidate list fills over several opens; the screen says so.
+- A long candidate list takes several batches; the note shows how many are still to check.
 - Real-account behaviour (guide titles, stream test timing) is untested here and needs
   Ali's check.

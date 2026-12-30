@@ -24,6 +24,10 @@ NO_FOOTBALL = "No football on air right now."
 CHECKING = "Checking which channels are live…"
 
 
+def checking_note(left: int) -> str:
+    return f"{CHECKING} {left} still to check." if left else CHECKING
+
+
 @dataclass
 class FootballResult:
     channels: list[LiveChannel] = field(default_factory=list)
@@ -39,7 +43,7 @@ class FootballResult:
             parts.append(NO_FOOTBALL)
         if self.unchecked:
             parts.append(
-                f"{self.unchecked} more possible channels not checked yet. Open this again."
+                f"{self.unchecked} possible channels not checked: something started using the line."
             )
         return " ".join(parts)
 
@@ -54,13 +58,34 @@ class FootballNow:
     ) -> None:
         self._catalogue, self._guide, self._checker, self._clock = catalogue, guide, checker, clock
 
-    async def run(self, on_live: Callable[[LiveChannel], None] | None = None) -> FootballResult:
+    async def run(
+        self,
+        on_live: Callable[[LiveChannel], None] | None = None,
+        on_left: Callable[[int], None] | None = None,
+    ) -> FootballResult:
+        """Check candidates in batches until all are done, or something starts using the line.
+
+        ``on_left`` is told how many candidates are still unchecked after each batch.
+        """
         try:
             channels = await self._all_channels()
             at = self._clock()
             now = await self._now_playing(channels)
             cands = candidates(channels, now, at)
-            checked: CheckResult = await self._checker.check(cands, on_live)
+            reported: set[int] = set()
+
+            def once(channel: LiveChannel) -> None:
+                if channel.stream_id not in reported:
+                    reported.add(channel.stream_id)
+                    if on_live:
+                        on_live(channel)
+
+            while True:  # each batch is capped, so a long list takes several
+                checked: CheckResult = await self._checker.check(cands, once)
+                if on_left:
+                    on_left(checked.unchecked)
+                if checked.busy or checked.unchecked == 0:
+                    break
         except Exception as exc:  # rule 6; no traceback: it could carry a stream address
             log.warning("Football check failed: %s", type(exc).__name__)
             return FootballResult()

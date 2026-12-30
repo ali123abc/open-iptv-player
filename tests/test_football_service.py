@@ -145,7 +145,7 @@ async def test_empty_group_says_so_and_leaving_cancels_the_check(
     await fill(cat)
     started = asyncio.Event()
 
-    async def slow(_: object) -> object:
+    async def slow(*_: object) -> object:
         started.set()
         await asyncio.sleep(60)
 
@@ -164,3 +164,47 @@ async def test_empty_group_says_so_and_leaving_cancels_the_check(
 
 async def test_no_group_without_a_runner(cat: Catalogue, client: XtreamClient) -> None:
     assert FOOTBALL not in {c.category_id for c in LiveBrowser(cat, client).sidebar()}
+
+
+async def test_every_candidate_is_checked_in_batches_and_progress_is_told(
+    cat: Catalogue,
+) -> None:
+    many = [
+        LiveChannel(stream_id=n, name=f"Premier League {n}", category_id="1") for n in range(1, 31)
+    ]
+    await fill(cat, many)
+    opened: list[int] = []
+
+    async def probe(url: str) -> bool:
+        opened.append(int(url.rsplit("/", 1)[1]))
+        return True
+
+    checker = LiveChecker(
+        probe, lambda: True, lambda c: f"http://xtream.example.invalid/{c.stream_id}", cap=12
+    )
+    found: list[int] = []
+    left: list[int] = []
+    result = await FootballNow(cat, lambda: None, checker, clock=lambda: T1830).run(
+        lambda c: found.append(c.stream_id), left.append
+    )
+    assert sorted(opened) == list(range(1, 31)) and len(result.channels) == 30
+    assert sorted(found) == list(range(1, 31))  # each reported once
+    assert left == [18, 6, 0] and result.unchecked == 0
+
+
+async def test_the_loop_stops_when_the_line_is_needed(cat: Catalogue) -> None:
+    many = [
+        LiveChannel(stream_id=n, name=f"Premier League {n}", category_id="1") for n in range(1, 31)
+    ]
+    await fill(cat, many)
+    state = {"idle": True}
+
+    async def probe(url: str) -> bool:
+        state["idle"] = len(state) > 5  # busy from the first test on
+        return True
+
+    checker = LiveChecker(
+        probe, lambda: state["idle"], lambda c: f"http://xtream.example.invalid/{c.stream_id}"
+    )
+    result = await FootballNow(cat, lambda: None, checker, clock=lambda: T1830).run()
+    assert result.busy and len(result.channels) == 1

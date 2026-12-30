@@ -7,7 +7,7 @@ import sqlite3
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
-from iptv_app.football_service import CHECKING, FootballResult
+from iptv_app.football_service import CHECKING, FootballResult, checking_note
 from iptv_core import AuthError, XtreamClient, XtreamError
 from iptv_core.cache import Catalogue, SyncProgress
 from iptv_core.favourites import Favourites
@@ -22,7 +22,9 @@ SEARCH_LIMIT = 200
 FAVOURITES = "favourites"  # pseudo category ids; provider ids are numeric
 RECENT = "recent"
 FOOTBALL = "football"
-FootballRunner = Callable[[Callable[[LiveChannel], None]], Awaitable["FootballResult"]]
+FootballRunner = Callable[
+    [Callable[[LiveChannel], None], Callable[[int], None]], Awaitable["FootballResult"]
+]
 
 
 @dataclass
@@ -151,7 +153,11 @@ class LiveBrowser:
                 self.channels.append(channel)
                 on_change()
 
-        result = await self.football(found)
+        def left(count: int) -> None:
+            self.football_note = checking_note(count)
+            on_change()
+
+        result = await self.football(found, left)
         self.football_note = result.note()
         on_change()
 
