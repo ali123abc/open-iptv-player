@@ -24,7 +24,8 @@ ROW_SIZE = 16
 GENRE_ROWS = 6
 BANNER_CANDIDATES = 10
 BANNER_MAX = 5
-BANNER_TIMEOUT = 10.0  # seconds for all of the artwork lookups together
+BANNER_TIMEOUT = 8.0  # seconds for one artwork lookup
+LOOKUPS_AT_ONCE = 4
 PLOT_LIMIT = 170
 OVERFETCH = 4  # ranked lists are filtered by language afterwards
 
@@ -94,19 +95,24 @@ class MoviesHome:
             visible = [m for m in self.browser.visible(ranked) if isinstance(m, Movie)]
             for m in visible[: BANNER_CANDIDATES // 2]:
                 pool.setdefault(m.stream_id, m)
-        try:
-            infos = await asyncio.wait_for(
-                asyncio.gather(*(self._info(m) for m in pool.values())), BANNER_TIMEOUT
-            )
-        except TimeoutError:
-            log.warning("Banner artwork lookups timed out")
-            infos = []
+        gate = asyncio.Semaphore(LOOKUPS_AT_ONCE)  # some lines throttle parallel calls
+
+        async def one(m: Movie) -> MovieInfo | None:
+            async with gate:
+                try:
+                    return await asyncio.wait_for(self._info(m), BANNER_TIMEOUT)
+                except TimeoutError:
+                    log.info("Banner artwork lookup timed out")
+                    return None
+
+        infos = await asyncio.gather(*(one(m) for m in pool.values()))
         found = [
             Banner(m, info.backdrop, _meta(info), _short(info.plot))
             for m, info in zip(pool.values(), infos, strict=False)
             if info is not None and info.backdrop
         ][:BANNER_MAX]
-        self._banners, self._banners_for = found, synced
+        if found:  # an empty answer may be a bad moment: try again next time
+            self._banners, self._banners_for = found, synced
         return found
 
     async def _info(self, movie: Movie) -> MovieInfo | None:

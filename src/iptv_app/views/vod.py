@@ -168,7 +168,7 @@ class VodView(ft.Container):
             first = (
                 self.start_category
                 if self.start_category in ids
-                else self.browser.sidebar()[0].category_id
+                else (self.browser.sidebar() if self.home else cats)[0].category_id
             )
             await self._open(first)
         self.categories.controls = [

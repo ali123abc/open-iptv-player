@@ -172,3 +172,27 @@ async def test_view_shows_home_then_search_results(
     assert view.grid.visible
     assert len(view.grid.controls) == 3
     view.close()
+
+
+async def test_slow_banner_lookup_keeps_the_others(
+    cat: Catalogue, client: XtreamClient, api: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from iptv_app import movies_home
+
+    monkeypatch.setattr(movies_home, "BANNER_TIMEOUT", 0.05)
+    home = await _home(cat, client)
+
+    async def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.params["vod_id"] == "1":
+            return httpx.Response(200, json=load("vod_info"))
+        await asyncio.sleep(1)  # too slow
+        return httpx.Response(200, json=load("vod_info"))
+
+    api.get("/player_api.php", params={"action": "get_vod_info"}).mock(side_effect=answer)
+    assert [b.movie.stream_id for b in await home.banners()] == [1]
+    api.get("/player_api.php", params={"action": "get_vod_info"}).respond(500)
+    home._banners = None
+    assert await home.banners() == []
+    assert home._banners is None  # an empty answer is not remembered

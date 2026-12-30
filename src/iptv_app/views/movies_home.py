@@ -118,6 +118,8 @@ class HomePane(ft.Column):
     async def _rotating(self) -> None:
         while True:
             await asyncio.sleep(BANNER_SECONDS)
+            if not self.visible:
+                continue  # Home is not showing: no need to change the picture
             self.show_banner((self._index + 1) % len(self._banners))
             with contextlib.suppress(RuntimeError):  # not on screen
                 self.banner_box.update()
