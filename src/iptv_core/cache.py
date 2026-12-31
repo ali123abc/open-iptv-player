@@ -76,6 +76,7 @@ def _schema() -> str:
         "CREATE TABLE IF NOT EXISTS sync_state (kind TEXT PRIMARY KEY, synced_at REAL NOT NULL);",
         "CREATE TABLE IF NOT EXISTS categories (kind TEXT NOT NULL, category_id TEXT NOT NULL,"
         " category_name TEXT NOT NULL, parent_id INTEGER, position INTEGER NOT NULL,"
+        " is_adult INTEGER NOT NULL DEFAULT 0,"
         " PRIMARY KEY (kind, category_id));",
         # One row per name per kind; kind and item_id are stored, not tokenised.
         "CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5("
@@ -121,6 +122,11 @@ class Catalogue:
         with self._lock:
             self._db.execute("PRAGMA journal_mode = WAL")
             self._db.executescript(_schema())
+            columns = {r["name"] for r in self._db.execute("PRAGMA table_info(categories)")}
+            if "is_adult" not in columns:  # a catalogue saved by an earlier version
+                self._db.execute(
+                    "ALTER TABLE categories ADD COLUMN is_adult INTEGER NOT NULL DEFAULT 0"
+                )
 
     def close(self) -> None:
         with self._lock:
@@ -130,7 +136,7 @@ class Catalogue:
 
     async def categories(self, kind: Kind) -> list[Category]:
         rows = await self._query(
-            "SELECT category_id, category_name, parent_id FROM categories"
+            "SELECT category_id, category_name, parent_id, is_adult FROM categories"
             " WHERE kind = ? ORDER BY position",
             (kind,),
         )
@@ -147,10 +153,15 @@ class Catalogue:
         return [self._to_item(kind, r) for r in rows]
 
     async def ranked_movies(
-        self, order: Literal["added", "rating"], limit: int = 120, offset: int = 0
+        self,
+        order: Literal["added", "rating"],
+        limit: int = 120,
+        offset: int = 0,
+        exclude_categories: Sequence[str] = (),
     ) -> list[Movie]:
         """Movies across all categories: newest added first, or best rated first.
 
+        A film listed in any of ``exclude_categories`` is left out of every category.
         Only the top ``limit`` rows are built, never the whole catalogue (rule 3). Ratings
         outside 1-10 are provider noise and are skipped; titles without a poster come last.
         """
@@ -159,12 +170,33 @@ class Catalogue:
         else:
             where = "CAST(rating AS REAL) BETWEEN 1 AND 10"
             by = "CAST(rating AS REAL) DESC, CAST(added AS INTEGER) DESC"
+        if exclude_categories:
+            marks = ", ".join("?" * len(exclude_categories))
+            where += (
+                " AND stream_id NOT IN (SELECT stream_id FROM movies"
+                f" WHERE category_id IN ({marks}))"
+            )
         rows = await self._query(
             f"SELECT * FROM movies WHERE {where} GROUP BY stream_id"
             f" ORDER BY (stream_icon IS NULL OR stream_icon = ''), {by} LIMIT ? OFFSET ?",
-            (limit, offset),
+            (*exclude_categories, limit, offset),
         )
         return [m for m in (self._to_item("movie", r) for r in rows) if isinstance(m, Movie)]
+
+    async def movies_listed_in(
+        self, category_ids: Sequence[str], stream_ids: Sequence[int]
+    ) -> set[int]:
+        """Which of ``stream_ids`` are also listed in any of ``category_ids``."""
+        if not category_ids or not stream_ids:
+            return set()
+        cats = ", ".join("?" * len(category_ids))
+        ids = ", ".join("?" * len(stream_ids))
+        rows = await self._query(
+            f"SELECT DISTINCT stream_id FROM movies WHERE category_id IN ({cats})"
+            f" AND stream_id IN ({ids})",
+            (*category_ids, *stream_ids),
+        )
+        return {int(r["stream_id"]) for r in rows}
 
     async def search(self, text: str, kinds: Iterable[Kind] = KINDS, limit: int = 50) -> list[Item]:
         """Best matches first. Every word in ``text`` must prefix-match a word in the name."""
@@ -254,9 +286,11 @@ class Catalogue:
             try:
                 db.execute("DELETE FROM categories WHERE kind = ?", (kind,))
                 db.executemany(
-                    "INSERT OR IGNORE INTO categories VALUES (?, ?, ?, ?, ?)",
+                    "INSERT OR IGNORE INTO categories"
+                    " (kind, category_id, category_name, parent_id, position, is_adult)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
                     (
-                        (kind, c.category_id, c.category_name, c.parent_id, i)
+                        (kind, c.category_id, c.category_name, c.parent_id, i, int(c.is_adult))
                         for i, c in enumerate(categories)
                     ),
                 )

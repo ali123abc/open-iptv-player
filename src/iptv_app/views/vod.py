@@ -237,7 +237,9 @@ class VodView(ft.Container):
     async def _load_home(self, home: MoviesHome) -> None:
         """Rows first (local, quick), then the banner, whose artwork needs the server."""
         self.home_pane.set_rows(await home.rows())
-        first = next((c.category_id for c in self.browser.categories), None)
+        adult = set(self.browser.adult_categories)
+        ids = (c.category_id for c in self.browser.categories if c.category_id not in adult)
+        first = next(ids, None)
         self.home_pane.set_actions(first, self.browser.favourites is not None)
         if self.list_downloads is not None:
             self.home_pane.set_downloads(await self.list_downloads())

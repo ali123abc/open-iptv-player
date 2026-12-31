@@ -86,10 +86,16 @@ class AccountInfo(XtreamModel):
         return self.user_info.auth == 1
 
 
+def _flag(value: Any) -> bool:
+    """``is_adult`` arrives as 0/1, "0"/"1", a bool, or not at all."""
+    return str(value).strip().lower() in ("1", "true", "yes")
+
+
 class Category(XtreamModel):
     category_id: str
     category_name: str
     parent_id: OptInt = None
+    is_adult: Annotated[bool, BeforeValidator(_flag)] = False  # the provider's own marker
 
 
 class LiveChannel(XtreamModel):
