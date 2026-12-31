@@ -151,3 +151,16 @@ def test_old_separate_guide_item_is_merged(ring: MemoryKeyring, creds: Credentia
     assert load_guide_url() == "https://xtream.example.invalid/old.xml"
     assert (SERVICE, "guide-url") not in ring.store
     assert "old.xml" in ring.store[(SERVICE, "account")]
+
+
+def test_failed_read_keeps_guide_source(ring: MemoryKeyring, creds: Credentials) -> None:
+    save_credentials(creds)
+    save_guide_url("https://xtream.example.invalid/guide.xml")
+    secrets._cache = None
+    ring.broken = True
+    assert load_credentials() is None
+    with pytest.raises(SecretStoreError):
+        save_credentials(creds)
+    ring.broken = False
+    assert load_guide_url() == "https://xtream.example.invalid/guide.xml"
+    assert load_credentials() == creds

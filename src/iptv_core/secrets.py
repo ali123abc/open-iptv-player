@@ -28,7 +28,7 @@ class SecretStoreError(Exception):
     """The OS keychain is unavailable or refused the request."""
 
 
-def _read() -> dict[str, str]:
+def _read(*, for_write: bool = False) -> dict[str, str]:
     """The saved entry (read from the keychain once, then kept in memory)."""
     global _cache
     if _cache is not None:
@@ -39,6 +39,8 @@ def _read() -> dict[str, str]:
         legacy = keyring.get_password(SERVICE, GUIDE_ENTRY)
     except KeyringError as exc:
         log.warning("Could not read the system keychain: %s", type(exc).__name__)
+        if for_write:  # never write back a partial picture: it would drop the other values
+            raise SecretStoreError("Could not read the system keychain") from exc
         return {}  # not cached: try again next time
     if blob is not None:
         try:
@@ -73,7 +75,7 @@ def _write(data: dict[str, str]) -> None:
 
 
 def save_credentials(creds: Credentials) -> None:
-    data = dict(_read())
+    data = dict(_read(for_write=True))
     data.update(server_url=creds.server_url, username=creds.username, password=creds.password)
     _write(data)
 
@@ -92,7 +94,7 @@ def load_credentials() -> Credentials | None:
 
 
 def clear_credentials() -> None:
-    data = {k: v for k, v in _read().items() if k == "guide_url"}
+    data = {k: v for k, v in _read(for_write=True).items() if k == "guide_url"}
     _write(data)
 
 
@@ -101,7 +103,7 @@ def save_guide_url(url: str) -> None:
 
     An empty ``url`` removes it, which turns the guide off.
     """
-    data = dict(_read())
+    data = dict(_read(for_write=True))
     if url.strip():
         data["guide_url"] = url.strip()
     else:
