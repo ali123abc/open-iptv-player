@@ -28,6 +28,23 @@ and your favourites and watch progress stay in your user folder.
 To uninstall, drag the app to the Bin. Your saved data is in
 `~/Library/Application Support/open-iptv-player`; delete that folder too if you want.
 
+### One command instead (macOS)
+
+`scripts/install-mac.sh` does the steps above for you: it downloads the newest release that
+has a Mac build, puts the app in Applications, clears the "downloaded from the internet"
+mark on that one app only, moves older copies and old downloaded build zips to the Trash,
+and opens the app. It never turns off Gatekeeper, and your login, settings and downloaded
+films stay where they are.
+
+```bash
+bash scripts/install-mac.sh                      # newest release with a Mac build
+bash scripts/install-mac.sh ~/Downloads/x.zip    # a zip you already downloaded
+```
+
+Test builds from GitHub Actions need a GitHub sign-in, so download the file in your browser
+and pass it as the second form. If no release has a Mac build yet, the script says so and
+changes nothing.
+
 ## Windows
 
 1. Download `Open-IPTV-Player-<version>-windows-setup.exe` and run it. It installs for
