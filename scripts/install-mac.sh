@@ -19,7 +19,7 @@
 # settings and downloaded films and episodes live outside the app and are not touched.
 #
 # For tests: IPTV_RELEASES_URL, IPTV_INSTALL_DIR, IPTV_DOWNLOADS_DIR, IPTV_TRASH_DIR,
-# IPTV_NO_OPEN=1 replace the real places.
+# IPTV_OTHER_APP_DIRS and IPTV_NO_OPEN=1 replace the real places.
 set -euo pipefail
 
 REPO="ali123abc/open-iptv-player"
@@ -27,6 +27,10 @@ APP_NAME="Open IPTV Player.app"
 RELEASES_URL="${IPTV_RELEASES_URL:-https://api.github.com/repos/$REPO/releases?per_page=30}"
 DOWNLOADS="${IPTV_DOWNLOADS_DIR:-$HOME/Downloads}"
 TRASH="${IPTV_TRASH_DIR:-$HOME/.Trash}"
+OTHER_APP_DIRS="${IPTV_OTHER_APP_DIRS-/Applications:$HOME/Applications}"
+# Real downloads are HTTPS from this repo's releases only; the test override lifts that.
+PROTO=(--proto '=https' --proto-redir '=https')
+if [ -n "${IPTV_RELEASES_URL:-}" ]; then PROTO=(); fi
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
@@ -48,7 +52,7 @@ pick_install_dir() {
 
 # Prints "<tag> <url>" for the newest non-pre-release that has a Mac zip, or nothing.
 newest_mac_release() {
-  curl -fsSL -H 'Accept: application/vnd.github+json' "$RELEASES_URL" | awk '
+  curl "${PROTO[@]}" -fsSL -H 'Accept: application/vnd.github+json' "$RELEASES_URL" | awk '
     /"tag_name"/ { tag = $2; gsub(/[",]/, "", tag); pre = "" }
     /"prerelease"/ { pre = $2; gsub(/,/, "", pre) }
     /"browser_download_url"/ {
@@ -83,10 +87,16 @@ MSG
   fi
   tag=${found%% *}
   url=${found#* }
+  if [ -z "${IPTV_RELEASES_URL:-}" ]; then
+    case "$url" in
+      "https://github.com/$REPO/releases/download/"*) ;;
+      *) die "the release lists a download address that is not from this project: stopping" ;;
+    esac
+  fi
   say "Newest Mac build: $tag"
   say "Downloading it..."
   zip="$work/download.zip"
-  curl -fSL --progress-bar -o "$zip" "$url"
+  curl "${PROTO[@]}" -fSL --progress-bar -o "$zip" "$url"
 fi
 
 say "Checking the download..."
@@ -109,11 +119,11 @@ dir=$(pick_install_dir)
 target="$dir/$APP_NAME"
 say "Installing to $dir ..."
 if [ -d "$target" ]; then
-  mv "$target" "$work/previous.app"  # kept until the new copy is in place
+  mv "$target" "$dir/.$APP_NAME.previous"  # kept beside it until the new copy is in place
 fi
 if ! cp -R "$app" "$target"; then
   rm -rf "$target"
-  [ -d "$work/previous.app" ] && mv "$work/previous.app" "$target"
+  if [ -d "$dir/.$APP_NAME.previous" ]; then mv "$dir/.$APP_NAME.previous" "$target"; fi
   die "could not copy the app; your previous copy is back in place"
 fi
 
@@ -125,20 +135,24 @@ mkdir -p "$TRASH"
 moved=0
 stamp=$(date +%Y%m%d-%H%M%S)
 to_trash() {
-  local item="$1" name
-  name=$(basename "$item")
-  mv "$item" "$TRASH/$name.$stamp"
+  local item="$1" name dest n
+  name=${2:-$(basename "$item")}
+  dest="$TRASH/$name.$stamp"
+  n=1
+  while [ -e "$dest" ]; do dest="$TRASH/$name.$stamp.$n"; n=$((n + 1)); done
+  mv "$item" "$dest"
   say "  moved to the Trash: $item"
   moved=$((moved + 1))
 }
-if [ -d "$work/previous.app" ]; then
-  mv "$work/previous.app" "$work/$APP_NAME"
-  to_trash "$work/$APP_NAME"
+if [ -d "$dir/.$APP_NAME.previous" ]; then
+  to_trash "$dir/.$APP_NAME.previous" "$APP_NAME"
 fi
 # An older copy in the other Applications folder, if any.
-for other in /Applications "$HOME/Applications"; do
+others=()
+if [ -n "$OTHER_APP_DIRS" ]; then IFS=: read -r -a others <<< "$OTHER_APP_DIRS"; fi
+for other in ${others[@]+"${others[@]}"}; do
   candidate="$other/$APP_NAME"
-  if [ "$other" != "$dir" ] && [ -d "$candidate" ]; then
+  if [ -n "$other" ] && [ "$other" != "$dir" ] && [ -d "$candidate" ]; then
     to_trash "$candidate"
   fi
 done

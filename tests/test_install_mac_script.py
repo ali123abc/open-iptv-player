@@ -45,9 +45,7 @@ def _release(tag: str, assets: list[str], base: str, prerelease: bool = False) -
         "tag_name": tag,
         "draft": False,
         "prerelease": prerelease,
-        "assets": [
-            {"name": a, "browser_download_url": f"{base}/files/{tag}/{a}"} for a in assets
-        ],
+        "assets": [{"name": a, "browser_download_url": f"{base}/files/{tag}/{a}"} for a in assets],
     }
 
 
@@ -56,7 +54,7 @@ def server(tmp_path: Path) -> Iterator[tuple[str, Path]]:
     root = tmp_path / "web"
     root.mkdir()
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root))
-    handler.log_message = lambda *a, **k: None  # type: ignore[attr-defined]
+    handler.log_message = lambda *a, **k: None  # type: ignore[attr-defined]  # quiet the server
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_port}", root
@@ -76,12 +74,14 @@ def _run(
         "IPTV_DOWNLOADS_DIR": str(downloads),
         "IPTV_TRASH_DIR": str(trash),
         "IPTV_NO_OPEN": "1",
+        "IPTV_OTHER_APP_DIRS": "",  # never look at the real /Applications
         "TMPDIR": str(tmp_path),
     }
     if releases_url:
         env["IPTV_RELEASES_URL"] = releases_url
-    done = subprocess.run(
-        ["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True, timeout=60
+    bash = shutil.which("bash") or "bash"
+    done = subprocess.run(  # noqa: S603  # our own script, fixed arguments
+        [bash, str(SCRIPT), *args], env=env, capture_output=True, text=True, timeout=60
     )
     return done, install, downloads, trash
 
@@ -122,14 +122,14 @@ def test_installs_the_newest_release_with_a_mac_build_and_tidies_up(
     assert "v0.3.0" in done.stdout  # says which version it installs
     assert (install / APP / "Contents/MacOS/open-iptv-player").read_text() == "binary v0.3.0"
     assert (downloads / "holiday.zip").exists()  # only this app's own files are touched
-    moved = sorted(p.name.split(".")[0] for p in trash.iterdir())
-    assert any("open-iptv-player-macos (1)" in p.name for p in trash.iterdir())
-    assert len(moved) == 3  # the old app and the two old downloads, in the Trash, not deleted
+    names = sorted(p.name.rsplit(".", 1)[0] for p in trash.iterdir())
+    assert len(names) == 3  # the old app and the two old downloads, in the Trash, not deleted
+    assert any(n.startswith("open-iptv-player-macos (1).zip") for n in names)
+    assert any(n.startswith("Open-IPTV-Player-0.2.0-macos.dmg") for n in names)
+    assert any(n.startswith(APP) for n in names)
 
 
-def test_says_so_when_no_release_has_a_mac_build(
-    tmp_path: Path, server: tuple[str, Path]
-) -> None:
+def test_says_so_when_no_release_has_a_mac_build(tmp_path: Path, server: tuple[str, Path]) -> None:
     base = server[0]
     url = _publish(server, [_release("v1.1.0", ["open-iptv-player-windows.zip"], base)], {})
     done, install, _, trash = _run(tmp_path, url)
@@ -142,7 +142,7 @@ def test_says_so_when_no_release_has_a_mac_build(
 def test_takes_a_downloaded_zip_even_when_wrapped_by_actions(tmp_path: Path) -> None:
     zip_path = tmp_path / "test-build.zip"
     zip_path.write_bytes(_wrapped(_app_zip("test")))
-    done, install, downloads, trash = _run(tmp_path, None, str(zip_path))
+    done, install, *_ = _run(tmp_path, None, str(zip_path))
     assert done.returncode == 0, done.stderr
     assert (install / APP / "Contents/MacOS/open-iptv-player").read_text() == "binary test"
     assert zip_path.exists()  # the file you gave is never moved
@@ -171,4 +171,31 @@ def test_never_changes_system_wide_protection() -> None:
     text = SCRIPT.read_text()
     for forbidden in ("spctl", "master-disable", "sudo", "csrutil", "defaults write"):
         assert forbidden not in text
-    assert "xattr -dr com.apple.quarantine \"$target\"" in text  # that one app only
+    assert 'xattr -dr com.apple.quarantine "$target"' in text  # that one app only
+
+
+def test_a_failed_download_leaves_everything_alone(
+    tmp_path: Path, server: tuple[str, Path]
+) -> None:
+    base = server[0]
+    # The release list names a file that is not on the server (404).
+    url = _publish(server, [_release("v0.3.0", ["open-iptv-player-macos.zip"], base)], {})
+    install = tmp_path / "apps"
+    (install / APP / "Contents/MacOS").mkdir(parents=True)
+    (install / APP / "Contents/MacOS/open-iptv-player").write_text("binary old")
+    done, install, _, trash = _run(tmp_path, url)
+    assert done.returncode != 0
+    assert (install / APP / "Contents/MacOS/open-iptv-player").read_text() == "binary old"
+    assert not trash.exists()
+
+
+def test_a_zip_given_from_the_downloads_folder_is_not_trashed(tmp_path: Path) -> None:
+    downloads = tmp_path / "dl"
+    downloads.mkdir()
+    given = downloads / "open-iptv-player-macos.zip"
+    given.write_bytes(_app_zip())
+    older = downloads / "open-iptv-player-macos (2).zip"
+    older.write_bytes(b"old")
+    done, *_ = _run(tmp_path, None, str(given))
+    assert done.returncode == 0, done.stderr
+    assert given.exists() and not older.exists()
