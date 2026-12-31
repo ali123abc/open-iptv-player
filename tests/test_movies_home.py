@@ -253,3 +253,68 @@ async def test_side_panels_actions_and_saved_films() -> None:
     assert went == ["7", "favourites"] and to_downloads == [True] and opened == []
     pane.set_actions("7", favourites=False)
     assert len(pane.actions_box.controls) == 3
+
+
+def test_adult_categories_by_marker_and_name() -> None:
+    from iptv_core.filters import is_adult_category
+
+    def cat(name: str, flag: object = None) -> Category:
+        data: dict[str, object] = {"category_id": "1", "category_name": name}
+        if flag is not None:
+            data["is_adult"] = flag
+        return Category.model_validate(data)
+
+    assert is_adult_category(cat("Anything", "1"))
+    assert is_adult_category(cat("Anything", 1))
+    assert not is_adult_category(cat("Anything", "0"))
+    for name in ("For Adults", "XXX Movies", "18+ Collection", "EN| Adult", "+18"):
+        assert is_adult_category(cat(name)), name
+    for name in ("Sussex Stories", "Action", "Adulthood", "Family"):
+        assert not is_adult_category(cat(name)), name
+
+
+async def test_adult_films_stay_off_home_but_in_the_library(
+    cat: Catalogue, client: XtreamClient, api: respx.MockRouter
+) -> None:
+    adult = Category(category_id="9", category_name="For Adults")
+    cats = [*CATEGORIES, adult]
+    movies = {
+        **MOVIES,
+        "9": [movie(8, "9", 9.5, 900), movie(1, "9", 9.0, 100)],  # 1 is also listed in Action
+    }
+    await cat.store("movie", cats, movies)
+    browser = VodBrowser(cat, client, "movie", CatalogueFilter(enabled=True), home=True)
+    await browser.load_categories()
+    assert browser.adult_categories == ["9"]
+    home = MoviesHome(browser)
+    shown = {m.stream_id for r in await home.rows() for m in r.movies}
+    assert 8 not in shown and 1 not in shown  # film 1 is in an adult category too
+    assert all(r.title != "For Adults" for r in await home.rows())
+    api.get("/player_api.php", params={"action": "get_vod_info"}).respond(json=load("vod_info"))
+    assert 8 not in [b.movie.stream_id for b in await home.banners()]
+    # still reachable: the category list and search
+    assert "For Adults" in [c.category_name for c in browser.sidebar()]
+    await browser.search("Demo Film 8")
+    assert [m.stream_id for m in browser.items] == [8]
+    await browser.open_category("9")
+    assert {m.stream_id for m in browser.items} == {8, 1}
+
+
+async def test_catalogue_from_an_older_version_gets_the_adult_column(tmp_path: Path) -> None:
+    import sqlite3
+
+    path = tmp_path / "old.sqlite3"
+    db = sqlite3.connect(path)
+    db.execute(
+        "CREATE TABLE categories (kind TEXT NOT NULL, category_id TEXT NOT NULL,"
+        " category_name TEXT NOT NULL, parent_id INTEGER, position INTEGER NOT NULL,"
+        " PRIMARY KEY (kind, category_id))"
+    )
+    db.execute("INSERT INTO categories VALUES ('movie', '1', 'Action', NULL, 0)")
+    db.commit()
+    db.close()
+    c = Catalogue(path)
+    try:
+        assert [x.is_adult for x in await c.categories("movie")] == [False]
+    finally:
+        c.close()

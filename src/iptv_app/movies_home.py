@@ -53,7 +53,11 @@ class MoviesHome:
         self._banners_for: float | None = None
 
     async def rows(self) -> list[HomeRow]:
-        """Continue watching, Recently added, Top rated, then the first genre categories."""
+        """Continue watching, Recently added, Top rated, then the first genre categories.
+
+        Adult categories are never picked for the page. Continue watching is what the person
+        chose to play, so it is shown as it is; the categories stay in the full list.
+        """
         b = self.browser
         out: list[HomeRow] = []
         if b.progress is not None and b.recents is not None:
@@ -69,15 +73,22 @@ class MoviesHome:
             ("Top rated", "rating"),
         ]
         for title, order in ranked_rows:
-            ranked = await b.catalogue.ranked_movies(order, limit=ROW_SIZE * OVERFETCH)
+            ranked = await b.catalogue.ranked_movies(
+                order, limit=ROW_SIZE * OVERFETCH, exclude_categories=b.adult_categories
+            )
             movies = [m for m in b.visible(ranked) if isinstance(m, Movie)][:ROW_SIZE]
             if movies:
                 out.append(HomeRow(title, movies))
-        for category in b.categories[:GENRE_ROWS]:
+        genres = [c for c in b.categories if c.category_id not in b.adult_categories]
+        for category in genres[:GENRE_ROWS]:
             page = await b.catalogue.items_in_category(
                 "movie", category.category_id, limit=ROW_SIZE * 2
             )
-            movies = [m for m in b._keep(page) if isinstance(m, Movie)][:ROW_SIZE]
+            movies = [m for m in b._keep(page) if isinstance(m, Movie)]
+            adult = await b.catalogue.movies_listed_in(
+                b.adult_categories, [m.stream_id for m in movies]
+            )
+            movies = [m for m in movies if m.stream_id not in adult][:ROW_SIZE]
             if movies:
                 out.append(HomeRow(category.category_name, movies, category.category_id))
         return out
@@ -91,7 +102,11 @@ class MoviesHome:
         pool: dict[int, Movie] = {}
         orders: list[Order] = ["rating", "added"]
         for order in orders:
-            ranked = await cat.ranked_movies(order, limit=BANNER_CANDIDATES * OVERFETCH)
+            ranked = await cat.ranked_movies(
+                order,
+                limit=BANNER_CANDIDATES * OVERFETCH,
+                exclude_categories=self.browser.adult_categories,
+            )
             visible = [m for m in self.browser.visible(ranked) if isinstance(m, Movie)]
             for m in visible[: BANNER_CANDIDATES // 2]:
                 pool.setdefault(m.stream_id, m)

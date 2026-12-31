@@ -16,7 +16,7 @@ from iptv_app.live_browser import FAVOURITES, RECENT
 from iptv_core import AuthError, XtreamClient, XtreamError
 from iptv_core.cache import Catalogue, Item, SyncProgress
 from iptv_core.favourites import Favourites
-from iptv_core.filters import CatalogueFilter
+from iptv_core.filters import CatalogueFilter, is_adult_category
 from iptv_core.models import Category, Movie, Series
 from iptv_core.progress import Progress, ProgressStore
 from iptv_core.recents import Recents
@@ -43,6 +43,7 @@ class VodBrowser:
     hidden_categories: int = 0
     hidden: dict[str, str] = field(default_factory=dict)
     """Categories the user hid (id to name). Shared with the saved settings."""
+    adult_categories: list[str] = field(default_factory=list)  # kept off the Home page
     category_id: str | None = None
     items: list[Movie | Series] = field(default_factory=list)
     has_more: bool = False
@@ -60,6 +61,7 @@ class VodBrowser:
         every = await self.catalogue.categories(self.kind)
         self.categories = self.language.filter_categories(every)
         self.hidden_categories = len(every) - len(self.categories)
+        self.adult_categories = [c.category_id for c in every if is_adult_category(c)]
         if self.favourites:
             self.favourite_ids = await self.favourites.ids(self.kind)
 
