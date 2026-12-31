@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import timedelta
 from pathlib import Path
 from typing import IO, Any
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 from platformdirs import user_data_path
@@ -62,6 +63,19 @@ async def _download(client: httpx.AsyncClient, url: str, tmp: IO[bytes]) -> None
                     raise GuideError("Guide download is too large")
         if tmp.tell():
             break
+
+
+def _source_key(url: str) -> str:
+    """The parts of a guide address that tell sources apart, without any password.
+
+    Scheme, host, port, path and the account's user name. Every other query value (the
+    password, tokens) is left out, so what is kept in the guide file can't be used to
+    guess a secret, and a changed password does not count as a new source.
+    """
+    parts = urlsplit(url)
+    user = parse_qs(parts.query).get("username", [""])[0]
+    host = f"{(parts.hostname or '').lower()}:{parts.port or ''}"
+    return f"{parts.scheme.lower()}://{host}{parts.path}|{user}"
 
 
 @contextlib.contextmanager
@@ -132,7 +146,7 @@ class GuideStore:
             with self._lock:
                 self._db.execute("INSERT OR IGNORE INTO state VALUES ('salt', ?)", (salt,))
             salt = self._state("salt") or salt
-        return hashlib.sha256(f"{salt}|{url}".encode()).hexdigest()[:24]
+        return hashlib.sha256(f"{salt}|{_source_key(url)}".encode()).hexdigest()[:24]
 
     def _note_failure(self, url: str) -> None:
         try:
@@ -163,7 +177,7 @@ class GuideStore:
                 async with asyncio.timeout(DOWNLOAD_DEADLINE):
                     await _download(client, url, tmp)
                 tmp.seek(0)
-                await asyncio.to_thread(self._store, tmp, self._fingerprint(url))
+                await asyncio.to_thread(self._store_from, tmp, url)
         except TimeoutError:
             raise GuideError("Guide download took too long") from None
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
@@ -175,6 +189,9 @@ class GuideStore:
         finally:
             if http is None:
                 await client.aclose()
+
+    def _store_from(self, source: IO[bytes], url: str) -> None:
+        self._store(source, self._fingerprint(url))  # off the event loop: it takes the lock
 
     def _store(self, source: IO[bytes], fingerprint: str) -> None:
         now = self._clock()

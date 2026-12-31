@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -188,7 +189,7 @@ async def test_the_providers_guide_id_reaches_every_lookup(store: GuideStore) ->
     assert shown and "Evening Demo Bulletin" in shown[0]
 
 
-OTHER = "https://other.example.invalid/xmltv.php?username=demo_user2&password=demo_pass2"
+OTHER = "https://other.example.invalid/xmltv.php?username=demo_user&password=demo_pass"
 
 
 async def test_a_failing_source_is_not_asked_again_for_six_hours(
@@ -256,3 +257,43 @@ async def test_the_address_is_never_written_to_the_guide_file(
     store.close()
     raw = (tmp_path / "guide.sqlite3").read_bytes()
     assert b"demo_pass" not in raw and b"demo_user" not in raw and b"example.invalid" not in raw
+
+
+async def test_a_changed_password_is_the_same_source_and_nothing_secret_is_hashed(
+    store: GuideStore,
+) -> None:
+    changed = URL.replace("demo_pass", "demo_pass_changed")
+    other_user = URL.replace("username=demo_user", "username=demo_other")
+    with respx.mock:
+        respx.get(URL).respond(content=GUIDE)
+        await Guide(store, URL).refresh_if_stale()
+    assert store.matches_source(changed)  # same host, path and user: same guide
+    assert not store.matches_source(other_user)  # another account is another source
+    raw = store._run("SELECT key, value FROM state", ())
+    stored = " ".join(f"{k}={v}" for k, v in raw)
+    assert "demo_pass" not in stored
+
+
+async def test_failure_backoff_edges_and_a_db_error_is_ignored(
+    store: GuideStore, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    guide = Guide(store, URL)
+    with respx.mock:
+        respx.get(URL).respond(status_code=500)
+        await guide.refresh_if_stale()
+    clock.now += 6 * 3600 - 1
+    assert store.recently_failed(URL)  # still inside the six hours
+    clock.now += 2
+    assert not store.recently_failed(URL)
+    monkeypatch.setattr(store, "_fingerprint", lambda _: (_ for _ in ()).throw(sqlite3.Error()))
+    store._note_failure(URL)  # a courtesy: never raises
+
+
+async def test_empty_and_unreachable_guides_count_as_failures_too(
+    store: GuideStore,
+) -> None:
+    guide = Guide(store, URL)
+    with respx.mock:
+        respx.get(URL).mock(side_effect=httpx.ConnectError("no route"))
+        assert await guide.refresh_if_stale() is False
+    assert store.recently_failed(URL)
