@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import flet as ft
 import pytest
 import respx
@@ -11,6 +13,7 @@ from iptv_app.detail import MovieDetail, SeriesDetail
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView, _poster
 from iptv_core import XtreamClient
 from iptv_core.models import Movie, Series
+from iptv_core.progress import ProgressStore, episode_key, movie_key
 
 
 async def test_movie_view(client: XtreamClient, api: respx.MockRouter) -> None:
@@ -149,3 +152,69 @@ async def test_series_without_details_has_no_gaps(
     assert view.message.visible
     assert not (view.facts.visible or view.plot.visible or view.backdrop.visible)
     assert not view.seasons.visible
+
+
+async def test_movie_can_be_marked_watched_and_unwatched(
+    client: XtreamClient, api: respx.MockRouter, tmp_path: Path
+) -> None:
+    api.get("/player_api.php").respond(json=load("vod_info"))
+
+    async def noop(*_: object, **__: object) -> None:
+        return None
+
+    store = ProgressStore(tmp_path / "p.sqlite3")
+    await store.save(movie_key(501), 600, 6000)  # half way through
+    view = MovieDetailView(
+        MovieDetail(client, Movie(stream_id=501, name="Demo Film")), noop, noop, store
+    )
+    await view.start()
+    assert view.watched_button.visible and view.watched_button.content == "Mark as watched"
+    assert view.start_over_button.visible  # has a resume point
+    await view.toggle_watched()
+    assert view.watched and view.watched_button.content == "Mark as unwatched"
+    assert not view.start_over_button.visible  # the resume point went with it
+    assert view.play_button.content == "Play"
+    assert await store.get(movie_key(501)) is None  # off Continue watching
+    await view.toggle_watched()
+    assert not view.watched and view.watched_button.content == "Mark as watched"
+    store.close()
+
+
+async def test_movie_without_progress_store_hides_the_button(
+    client: XtreamClient, api: respx.MockRouter
+) -> None:
+    async def noop(*_: object, **__: object) -> None:
+        return None
+
+    view = MovieDetailView(MovieDetail(client, Movie(stream_id=1, name="Bare")), noop, noop)
+    assert not view.watched_button.visible
+    await view.toggle_watched()  # nothing to do, nothing raised
+
+
+async def test_episodes_show_a_tick_and_can_be_toggled(
+    client: XtreamClient, api: respx.MockRouter, tmp_path: Path
+) -> None:
+    api.get("/player_api.php").respond(json=load("series_info"))
+
+    async def noop(*_: object, **__: object) -> None:
+        return None
+
+    store = ProgressStore(tmp_path / "p.sqlite3")
+    view = SeriesDetailView(
+        SeriesDetail(client, Series(series_id=701, name="Demo")), noop, noop, store
+    )
+    await view.start()
+    first = view.detail.episodes[0]
+    assert view.watched == set()
+    await view.toggle_watched(first)
+    assert view.watched == {episode_key(first.id)}
+    row = view.episodes.controls[0]
+    assert isinstance(row, ft.ListTile)
+    assert isinstance(row.leading, ft.Icon) and row.leading.icon == ft.Icons.CHECK_CIRCLE
+    tooltips = [b.tooltip for b in row.trailing.controls]  # type: ignore[union-attr]
+    assert "Mark as unwatched" in tooltips
+    other = view.episodes.controls[1]
+    assert isinstance(other, ft.ListTile) and other.leading.icon == ft.Icons.PLAY_CIRCLE_OUTLINE  # type: ignore[union-attr]
+    await view.toggle_watched(first)
+    assert view.watched == set()
+    store.close()

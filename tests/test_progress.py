@@ -113,3 +113,44 @@ async def test_non_finite_values_are_ignored(
 ) -> None:
     await store.save("movie:1", position, duration)
     assert await store.recent() == []
+
+
+async def test_mark_watched_clears_the_resume_point_and_ticks(store: ProgressStore) -> None:
+    await store.save(movie_key(1), 600, 6000)
+    await store.link_series(episode_key(9), 701)
+    await store.mark_watched(movie_key(1))
+    assert await store.get(movie_key(1)) is None  # off Continue Watching
+    assert await store.is_watched(movie_key(1))
+    assert not await store.is_watched(movie_key(2))
+    await store.mark_watched(movie_key(1))  # twice is fine
+    assert await store.watched_among([movie_key(1), movie_key(2), episode_key(9)]) == {movie_key(1)}
+
+
+async def test_mark_unwatched_forgets_everything(store: ProgressStore) -> None:
+    await store.save(movie_key(1), 600, 6000)
+    await store.mark_watched(movie_key(1))
+    await store.mark_unwatched(movie_key(1))
+    assert not await store.is_watched(movie_key(1))
+    assert await store.get(movie_key(1)) is None
+    await store.save(movie_key(2), 600, 6000)
+    await store.mark_unwatched(movie_key(2))  # also takes off a half-watched resume point
+    assert await store.get(movie_key(2)) is None
+
+
+async def test_finishing_ticks_and_starting_again_removes_the_tick(
+    store: ProgressStore,
+) -> None:
+    await store.save(movie_key(1), 5900, 6000)  # past 95%
+    assert await store.get(movie_key(1)) is None and await store.is_watched(movie_key(1))
+    await store.save(movie_key(1), 20, 6000)  # under 30 s: just a glance, still watched
+    assert await store.is_watched(movie_key(1))
+    await store.save(movie_key(1), 600, 6000)  # watching it again
+    assert not await store.is_watched(movie_key(1))
+    assert await store.get(movie_key(1)) is not None
+
+
+async def test_watched_among_handles_empty_and_long_lists(store: ProgressStore) -> None:
+    assert await store.watched_among([]) == set()
+    keys = [episode_key(i) for i in range(1200)]  # more than one batch of variables
+    await store.mark_watched(keys[-1])
+    assert await store.watched_among(keys) == {keys[-1]}
