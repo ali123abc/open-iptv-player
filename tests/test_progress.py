@@ -123,6 +123,10 @@ async def test_mark_watched_clears_the_resume_point_and_ticks(store: ProgressSto
     assert await store.is_watched(movie_key(1))
     assert not await store.is_watched(movie_key(2))
     await store.mark_watched(movie_key(1))  # twice is fine
+    await store.save(episode_key(9), 600, 2700)
+    await store.link_series(episode_key(9), 701)
+    await store.mark_watched(episode_key(9))
+    assert await store.series_of([episode_key(9)]) == {}  # no longer a series to continue
     assert await store.watched_among([movie_key(1), movie_key(2), episode_key(9)]) == {movie_key(1)}
 
 
