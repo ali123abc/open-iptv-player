@@ -383,8 +383,13 @@ class App:
             browser = self.live_view.browser if self.live_view is not None else None
             order = browser.channels if browser is not None else []
         self._stop_switcher()
-        self.switcher = ChannelSwitcher(
-            ChannelRing(order, channel.stream_id), self._switch_channel, self._show_pending
+
+        async def switch(next_channel: LiveChannel) -> None:
+            if self.switcher is switcher:  # not if the viewer left or opened another list
+                await self._switch_channel(next_channel)
+
+        switcher = self.switcher = ChannelSwitcher(
+            ChannelRing(order, channel.stream_id), switch, self._show_pending, self._revert_pending
         )
 
     def _stop_switcher(self) -> None:
@@ -400,6 +405,11 @@ class App:
         player = self.streams.current
         if isinstance(player, PlayerView):
             player.show_pending(channel.name)
+
+    def _revert_pending(self, channel: LiveChannel) -> None:
+        player = self.streams.current
+        if isinstance(player, PlayerView):
+            player.restore(channel.name)
 
     async def _switch_channel(self, channel: LiveChannel) -> None:
         browser = self.live_view.browser if self.live_view is not None else None
@@ -557,6 +567,8 @@ class App:
         on_step: Callable[[int], None] | None = None,
     ) -> None:
         self._stop_player_guide()  # a line still on its way belongs to the old stream
+        if not live:
+            self._stop_switcher()  # a channel switch still pending must not replace this
         offline = await self._offline_file(key)
         url = offline or url
         if self.downloads is not None and offline is None:
@@ -624,6 +636,7 @@ class App:
             self.show(self.home)
 
     async def back_to_home(self) -> None:
+        self._stop_switcher()
         self.detail_view = None
         await self.streams.close()
         await self._resume_downloads()
@@ -642,6 +655,7 @@ class App:
         return remember
 
     async def close_account(self) -> None:
+        self._stop_switcher()
         self._stop_player_guide()
         if self._update_task is not None:
             self._update_task.cancel()

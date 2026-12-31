@@ -135,6 +135,7 @@ class PlayerView(ft.Container):
             await on_back()
 
         self.names: list[ft.Text] = []
+        self._guide_before = ""
 
         def heading(guide: ft.Text) -> ft.Control:
             name = ft.Text(
@@ -333,6 +334,7 @@ class PlayerView(ft.Container):
         """Show the channel being switched to at once; its stream opens a moment later."""
         self.title = title
         self._dropping = True  # the old stream is about to go: don't reopen it
+        self._guide_before = self.guides[0].value or ""
         for name in self.names:
             name.value = title
             with contextlib.suppress(RuntimeError):  # not on screen
@@ -436,6 +438,16 @@ class PlayerView(ft.Container):
             guide.visible = bool(line)
             with contextlib.suppress(RuntimeError):  # not on screen
                 guide.update()
+
+    def restore(self, title: str) -> None:
+        """The switch came back to this channel: show it again and keep watching it drop."""
+        self.title = title
+        self._dropping = False
+        for name in self.names:
+            name.value = title
+            with contextlib.suppress(RuntimeError):  # not on screen
+                name.update()
+        self.show_guide(self._guide_before)
 
     async def release(self) -> None:
         """Stop playback and drop the native player so the server connection closes."""

@@ -21,7 +21,7 @@ def _channels(n: int) -> list[LiveChannel]:
 
 def test_ring_follows_list_order_and_wraps() -> None:
     ring = ChannelRing(_channels(3), current_id=2)
-    assert ring.usable and ring.position == (2, 3)
+    assert ring.usable and ring.current is not None and ring.current.stream_id == 2
     assert ring.step(1).stream_id == 3  # type: ignore[union-attr]
     assert ring.step(1).stream_id == 1  # type: ignore[union-attr]  # wraps at the end
     assert ring.step(-1).stream_id == 3  # type: ignore[union-attr]  # and at the start
@@ -32,14 +32,6 @@ def test_ring_is_unusable_with_one_channel_or_an_unknown_one() -> None:
     assert not ChannelRing(_channels(3), 99).usable
     assert ChannelRing(_channels(3), 99).step(1) is None
     assert not ChannelRing([], 1).usable
-
-
-def test_sync_points_at_a_channel_opened_another_way() -> None:
-    ring = ChannelRing(_channels(5), 1)
-    ring.sync(LiveChannel(stream_id=4, name="Channel 4"))
-    assert ring.current is not None and ring.current.stream_id == 4
-    ring.sync(LiveChannel(stream_id=77, name="Elsewhere"))  # not in the list: stays
-    assert ring.current.stream_id == 4
 
 
 async def test_quick_presses_open_only_the_last_channel() -> None:
@@ -155,6 +147,10 @@ async def test_pending_switch_updates_the_title_and_stops_a_reconnect() -> None:
     player.show_pending("Sport 2")
     assert [n.value for n in player.names] == ["Sport 2", "Sport 2"]
     assert player.guides[0].value.startswith("Switching")
+    player.restore("News 1")  # the viewer came back to it
+    assert [n.value for n in player.names] == ["News 1", "News 1"]
+    assert player._dropping is False
+    player.show_pending("Sport 2")
     assert player._start_drop("The stream ended.")  # the old stream going away
     await asyncio.sleep(0.01)
     assert reopened == []  # the old channel is not reopened over the new choice
@@ -166,3 +162,42 @@ async def test_films_and_one_channel_lists_get_no_channel_buttons() -> None:
     assert film.channel_buttons == []
     single = PlayerView("News 1", URL, _back, live=True)
     assert single.channel_buttons == []
+
+
+async def test_leaving_cancels_a_switch_waiting_behind_a_slow_open() -> None:
+    opened: list[int] = []
+
+    async def play(channel: LiveChannel) -> None:
+        opened.append(channel.stream_id)
+        await asyncio.sleep(0.08)  # a slow open
+
+    switcher = ChannelSwitcher(ChannelRing(_channels(5), 1), play, settle=0.01)
+    switcher.press(1)
+    await asyncio.sleep(0.04)  # channel 2 is opening
+    switcher.press(1)
+    await asyncio.sleep(0.03)  # channel 3 has passed its settle and waits for the lock
+    switcher.cancel()  # Back
+    await asyncio.sleep(0.2)
+    assert opened == [2]  # 3 never opens, so no stream starts on the home screen
+    switcher.press(1)  # and a closed switcher takes no more presses
+    await asyncio.sleep(0.05)
+    assert opened == [2]
+
+
+async def test_pressing_away_and_back_opens_nothing_and_restores_the_title() -> None:
+    opened: list[int] = []
+    reverted: list[int] = []
+
+    async def play(channel: LiveChannel) -> None:
+        opened.append(channel.stream_id)
+
+    switcher = ChannelSwitcher(
+        ChannelRing(_channels(5), 3),
+        play,
+        on_revert=lambda c: reverted.append(c.stream_id),
+        settle=0.02,
+    )
+    switcher.press(1)
+    switcher.press(-1)
+    await asyncio.sleep(0.1)
+    assert opened == [] and reverted == [3]

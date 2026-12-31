@@ -37,24 +37,12 @@ class ChannelRing:
     def current(self) -> LiveChannel | None:
         return self._channels[self._index] if self._index >= 0 else None
 
-    @property
-    def position(self) -> tuple[int, int]:
-        """1-based place in the list and its length, for a label."""
-        return self._index + 1, len(self._channels)
-
     def step(self, delta: int) -> LiveChannel | None:
         """Move by ``delta`` (wrapping) and return the channel, or None if unusable."""
         if not self.usable:
             return None
         self._index = (self._index + delta) % len(self._channels)
         return self._channels[self._index]
-
-    def sync(self, channel: LiveChannel) -> None:
-        """Point at ``channel`` if it is in the list (it opened some other way)."""
-        for i, c in enumerate(self._channels):
-            if c.stream_id == channel.stream_id:
-                self._index = i
-                return
 
 
 class ChannelSwitcher:
@@ -65,9 +53,13 @@ class ChannelSwitcher:
         ring: ChannelRing,
         play: Callable[[LiveChannel], Awaitable[None]],
         on_pending: Callable[[LiveChannel], None] | None = None,
+        on_revert: Callable[[LiveChannel], None] | None = None,
         settle: float = SETTLE_SECS,
     ) -> None:
         self.ring = ring
+        self._on_revert = on_revert
+        self._closed = False
+        self._playing_id = ring.current.stream_id if ring.current else None
         self._play = play
         self._on_pending = on_pending
         self._settle = settle
@@ -77,7 +69,7 @@ class ChannelSwitcher:
     def press(self, delta: int) -> None:
         """One Previous (-1) or Next (+1) press."""
         channel = self.ring.step(delta)
-        if channel is None:
+        if channel is None or self._closed:
             return
         if self._on_pending is not None:
             self._on_pending(channel)  # the title follows each press at once
@@ -90,15 +82,21 @@ class ChannelSwitcher:
         self._timer = None  # from here a new press waits its turn instead of cancelling
         async with self._opening:  # one open at a time; each releases the old stream first
             channel = self.ring.current
-            if channel is None:
+            if channel is None or self._closed:  # the viewer left while this waited its turn
+                return
+            if channel.stream_id == self._playing_id:  # pressed away and back: nothing to open
+                if self._on_revert is not None:
+                    self._on_revert(channel)
                 return
             try:
                 await self._play(channel)
+                self._playing_id = channel.stream_id
             except Exception as exc:  # never takes the app down
                 log.warning("Could not switch channel: %s", type(exc).__name__)
 
     def cancel(self) -> None:
-        """Forget a switch that has not started (the viewer left the player)."""
+        """Drop every switch that has not opened yet (the viewer left the player)."""
+        self._closed = True
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
