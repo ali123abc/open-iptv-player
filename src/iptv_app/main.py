@@ -12,6 +12,7 @@ from typing import Any, Literal
 import flet as ft
 import httpx
 
+from iptv_app.channel_order import ChannelRing, ChannelSwitcher
 from iptv_app.detail import MovieDetail, SeriesDetail
 from iptv_app.football_service import FootballNow
 from iptv_app.global_search import GlobalSearch
@@ -72,6 +73,10 @@ def episode_note(item: Movie | Series, title: str) -> str | None:
     return None
 
 
+class SwitchDropped(Exception):
+    """A channel switch was given up before its stream opened."""
+
+
 class App:
     live_view: LiveView | None = None  # class defaults: tests build App without __init__
     _football: FootballNow | None = None
@@ -100,6 +105,7 @@ class App:
         self.live_view: LiveView | None = None
         self.guide_view: GuideView | None = None
         self.sports_view: SportsView | None = None
+        self.switcher: ChannelSwitcher | None = None
         self.sections: list[ft.Control] = []
         self.section = ft.Container(expand=True)
         self.home: ft.Control | None = None
@@ -489,10 +495,62 @@ class App:
         browser = self.live_view.browser if self.live_view is not None else None
         if browser is not None and browser.category_id != RECENT:
             await browser.record_play(channel)  # in Recent it would reshuffle the grid's rows
-        await self.play_channel(channel)
+        grid = self.guide_view.grid.channels if self.guide_view is not None else []
+        await self.play_channel(channel, order=grid)
 
-    async def play_channel(self, channel: LiveChannel, retries: int = 0) -> None:
+    def _open_ring(self, channel: LiveChannel, order: list[LiveChannel] | None) -> None:
+        """Remember the list this channel came from, for Previous and Next."""
+        if order is None:
+            browser = self.live_view.browser if self.live_view is not None else None
+            order = browser.channels if browser is not None else []
+        self._stop_switcher()
+
+        async def switch(next_channel: LiveChannel) -> None:
+            if self.switcher is switcher:  # not if the viewer left or opened another list
+                await self._switch_channel(next_channel, lambda: self.switcher is switcher)
+
+        switcher = self.switcher = ChannelSwitcher(
+            ChannelRing(order, channel.stream_id), switch, self._show_pending, self._revert_pending
+        )
+
+    def _stop_switcher(self) -> None:
+        if self.switcher is not None:
+            self.switcher.cancel()
+            self.switcher = None
+
+    def _step_channel(self, delta: int) -> None:
+        if self.switcher is not None:
+            self.switcher.press(delta)
+
+    def _show_pending(self, channel: LiveChannel) -> None:
+        player = self.streams.current
+        if isinstance(player, PlayerView):
+            player.show_pending(channel.name)
+
+    def _revert_pending(self, channel: LiveChannel) -> None:
+        player = self.streams.current
+        if isinstance(player, PlayerView):
+            player.restore(channel.name)
+
+    async def _switch_channel(
+        self, channel: LiveChannel, wanted: Callable[[], bool] | None = None
+    ) -> None:
+        browser = self.live_view.browser if self.live_view is not None else None
+        if browser is not None and browser.category_id != RECENT:
+            await browser.record_play(channel)
+        await self.play_channel(channel, switching=True, wanted=wanted)
+
+    async def play_channel(
+        self,
+        channel: LiveChannel,
+        retries: int = 0,
+        order: list[LiveChannel] | None = None,
+        switching: bool = False,
+        wanted: Callable[[], bool] | None = None,
+    ) -> None:
         self.detail_view = None  # Back returns to the channel list
+        if not switching and retries == 0:
+            self._open_ring(channel, order)  # opened from a list; a retry or a switch keeps it
         if self.client is not None:
 
             async def reconnect(attempt: int) -> None:
@@ -505,6 +563,8 @@ class App:
                 live=True,
                 retries=retries,
                 on_drop=reconnect,
+                on_step=self._step_channel if self.switcher and self.switcher.ring.usable else None,
+                wanted=wanted,
             )
             self._stop_player_guide()
             player = self.streams.current
@@ -629,10 +689,16 @@ class App:
         next_up: NextUp | None = None,
         retries: int = 0,
         on_drop: Callable[[int], Awaitable[None]] | None = None,
+        on_step: Callable[[int], None] | None = None,
+        wanted: Callable[[], bool] | None = None,
     ) -> None:
+        """Open a stream. ``wanted`` is asked again just before it opens, under the one-stream
+        lock: a channel switch the viewer has since left must not start a stream."""
         self._stop_player_guide()  # a line still on its way belongs to the old stream
         if self.live_view is not None:
             await self.live_view.stop_football()  # its test stream must close first
+        if not live:
+            self._stop_switcher()  # a channel switch still pending must not replace this
         offline = await self._offline_file(key)
         url = offline or url
         if self.downloads is not None and offline is None:
@@ -640,6 +706,8 @@ class App:
 
         async def open_player() -> PlayerView:
             # Runs only after the previous stream has been released.
+            if wanted is not None and not wanted():
+                raise SwitchDropped
             player = PlayerView(
                 title,
                 url,
@@ -652,6 +720,7 @@ class App:
                 autoplay_next=self.settings.autoplay_next,
                 on_drop=on_drop if live else None,
                 retries=retries,
+                on_step=on_step if live else None,
                 mpv_options=(
                     dict(LIVE_MPV_OPTIONS)
                     if live
@@ -664,7 +733,11 @@ class App:
             return player
 
         try:
+            if wanted is not None and not wanted():
+                return
             await self.streams.open(open_player)
+        except SwitchDropped:
+            return
         except Exception:
             log.warning("Could not start the player")
             await self.back_from_player()
@@ -687,6 +760,7 @@ class App:
     async def back_from_player(self) -> None:
         """Back to the movie or series page the stream came from, else the home view."""
         self._stop_player_guide()
+        self._stop_switcher()
         await self.streams.close()  # the player saves where it stopped as it is released
         await self._resume_downloads()
         if self.detail_view is not None:
@@ -698,6 +772,7 @@ class App:
             self.show(self.home)
 
     async def back_to_home(self) -> None:
+        self._stop_switcher()
         self.detail_view = None
         await self.streams.close()
         await self._resume_downloads()
@@ -716,6 +791,7 @@ class App:
         return remember
 
     async def close_account(self) -> None:
+        self._stop_switcher()
         self._stop_player_guide()
         if self._update_task is not None:
             self._update_task.cancel()

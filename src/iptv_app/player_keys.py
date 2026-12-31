@@ -18,6 +18,8 @@ class Action(Enum):
     SKIP_FORWARD = "skip_forward"
     VOLUME_UP = "volume_up"
     VOLUME_DOWN = "volume_down"
+    PREVIOUS_CHANNEL = "previous_channel"
+    NEXT_CHANNEL = "next_channel"
 
 
 _KEYS = {
@@ -30,9 +32,15 @@ _KEYS = {
     "ARROW RIGHT": Action.SKIP_FORWARD,
     "ARROW UP": Action.VOLUME_UP,
     "ARROW DOWN": Action.VOLUME_DOWN,
+    # Channel up/down, as on a TV remote; N and P for a keyboard without Page keys.
+    "PAGE UP": Action.NEXT_CHANNEL,
+    "PAGE DOWN": Action.PREVIOUS_CHANNEL,
+    "N": Action.NEXT_CHANNEL,
+    "P": Action.PREVIOUS_CHANNEL,
 }
-# A live channel can't be moved through.
+# A live channel can't be moved through, and only a live channel has others to flip to.
 _NOT_LIVE = {Action.SKIP_BACK, Action.SKIP_FORWARD}
+_ONLY_LIVE = {Action.PREVIOUS_CHANNEL, Action.NEXT_CHANNEL}
 
 
 def action_for_key(
@@ -43,6 +51,8 @@ def action_for_key(
         return None
     action = _KEYS.get(key.upper())
     if action in _NOT_LIVE and live:
+        return None
+    if action in _ONLY_LIVE and not live:
         return None
     return action
 

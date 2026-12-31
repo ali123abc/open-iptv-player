@@ -110,7 +110,10 @@ class PlayerView(ft.Container):
         mpv_options: dict[str, str] | None = None,
         on_drop: Callable[[int], Awaitable[None]] | None = None,
         retries: int = 0,
+        on_step: Callable[[int], None] | None = None,
     ) -> None:
+        # Live only: ``on_step(-1 or +1)`` asks for the previous or next channel in the list.
+        self._on_step = on_step if live else None
         # Live only: ``on_drop(n)`` opens the same channel again as retry n.
         self._on_drop = on_drop if live else None
         self.retries = retries
@@ -131,6 +134,10 @@ class PlayerView(ft.Container):
         async def back(_: ft.Event[ft.IconButton] | ft.Event[ft.FilledButton]) -> None:
             await on_back()
 
+        self.names: list[ft.Text] = []
+        self._guide_before = ""
+        self._pending = False
+
         def heading(guide: ft.Text) -> ft.Control:
             name = ft.Text(
                 title,
@@ -138,6 +145,7 @@ class PlayerView(ft.Container):
                 no_wrap=True,
                 overflow=ft.TextOverflow.ELLIPSIS,
             )
+            self.names.append(name)
             return ft.Container(
                 ft.Column([name, guide], spacing=0, tight=True),
                 bgcolor=ft.Colors.SURFACE_DIM,
@@ -174,6 +182,8 @@ class PlayerView(ft.Container):
         self.next_buttons = [self._next_button() for _ in range(2)] if next_up else []
         # Skip buttons, one set for each set of controls; a live channel has none.
         self.skip_buttons = [] if live else [self._skip_buttons() for _ in range(2)]
+        # Previous and next channel, one pair for each set of controls; live only.
+        self.channel_buttons = [self._channel_buttons() for _ in range(2)] if self._on_step else []
         self.video = fv.Video(
             playlist=[fv.VideoMedia(url)],
             autoplay=True,
@@ -304,7 +314,35 @@ class PlayerView(ft.Container):
         skips = self.skip_buttons[which] if self.skip_buttons else []
         subtitles = self.subtitle_buttons[which : which + 1]
         following = self.next_buttons[which : which + 1]
-        return [*skips, *following, *subtitles]
+        channels = self.channel_buttons[which] if self.channel_buttons else []
+        return [*channels, *skips, *following, *subtitles]
+
+    def _channel_buttons(self) -> list[ft.Control]:
+        def button(icon: ft.IconData, tip: str, action: Action) -> ft.IconButton:
+            async def click(_: ft.Event[ft.IconButton]) -> None:
+                await self.do(action)
+
+            return ft.IconButton(icon, tooltip=tip, on_click=click, icon_color=ft.Colors.ON_SURFACE)
+
+        return [
+            button(
+                ft.Icons.SKIP_PREVIOUS, "Previous channel (Page Down, P)", Action.PREVIOUS_CHANNEL
+            ),
+            button(ft.Icons.SKIP_NEXT, "Next channel (Page Up, N)", Action.NEXT_CHANNEL),
+        ]
+
+    def show_pending(self, title: str) -> None:
+        """Show the channel being switched to at once; its stream opens a moment later."""
+        self.title = title
+        self._dropping = True  # the old stream is about to go: don't reopen it
+        if not self._pending:  # a second press keeps the first line to go back to
+            self._guide_before = self.guides[0].value or ""
+        self._pending = True
+        for name in self.names:
+            name.value = title
+            with contextlib.suppress(RuntimeError):  # not on screen
+                name.update()
+        self.show_guide("Switching channel\u2026")
 
     def _skip_buttons(self) -> list[ft.Control]:
         def button(icon: ft.IconData, tip: str, action: Action) -> ft.IconButton:
@@ -338,6 +376,9 @@ class PlayerView(ft.Container):
                 position = (await self.video.get_current_position()).in_milliseconds / 1000
                 duration = (await self.video.get_duration()).in_milliseconds / 1000
                 await self.video.seek(ft.Duration(seconds=skip_target(position, duration, delta)))
+            elif action in (Action.PREVIOUS_CHANNEL, Action.NEXT_CHANNEL):
+                if self._on_step is not None:
+                    self._on_step(1 if action is Action.NEXT_CHANNEL else -1)
             elif action is Action.FULLSCREEN:
                 self.video.fullscreen = not self.video.fullscreen
             elif action is Action.EXIT_FULLSCREEN:
@@ -400,6 +441,17 @@ class PlayerView(ft.Container):
             guide.visible = bool(line)
             with contextlib.suppress(RuntimeError):  # not on screen
                 guide.update()
+
+    def restore(self, title: str) -> None:
+        """The switch came back to this channel: show it again and keep watching it drop."""
+        self.title = title
+        self._pending = False
+        self._dropping = False
+        for name in self.names:
+            name.value = title
+            with contextlib.suppress(RuntimeError):  # not on screen
+                name.update()
+        self.show_guide(self._guide_before)
 
     async def release(self) -> None:
         """Stop playback and drop the native player so the server connection closes."""
