@@ -145,6 +145,10 @@ async def test_pending_switch_updates_the_title_and_stops_a_reconnect() -> None:
 
     player = PlayerView("News 1", URL, _back, live=True, on_drop=drop, on_step=lambda _: None)
     player.show_pending("Sport 2")
+    player.show_pending("Film 3")  # a second press must not make "Switching" the line to restore
+    player.restore("News 1")
+    assert player.guides[0].value == ""
+    player.show_pending("Sport 2")
     assert [n.value for n in player.names] == ["Sport 2", "Sport 2"]
     assert player.guides[0].value.startswith("Switching")
     player.restore("News 1")  # the viewer came back to it

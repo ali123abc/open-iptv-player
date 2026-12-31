@@ -136,6 +136,7 @@ class PlayerView(ft.Container):
 
         self.names: list[ft.Text] = []
         self._guide_before = ""
+        self._pending = False
 
         def heading(guide: ft.Text) -> ft.Control:
             name = ft.Text(
@@ -334,7 +335,9 @@ class PlayerView(ft.Container):
         """Show the channel being switched to at once; its stream opens a moment later."""
         self.title = title
         self._dropping = True  # the old stream is about to go: don't reopen it
-        self._guide_before = self.guides[0].value or ""
+        if not self._pending:  # a second press keeps the first line to go back to
+            self._guide_before = self.guides[0].value or ""
+        self._pending = True
         for name in self.names:
             name.value = title
             with contextlib.suppress(RuntimeError):  # not on screen
@@ -442,6 +445,7 @@ class PlayerView(ft.Container):
     def restore(self, title: str) -> None:
         """The switch came back to this channel: show it again and keep watching it drop."""
         self.title = title
+        self._pending = False
         self._dropping = False
         for name in self.names:
             name.value = title
