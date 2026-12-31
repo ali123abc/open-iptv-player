@@ -199,3 +199,35 @@ def test_a_zip_given_from_the_downloads_folder_is_not_trashed(tmp_path: Path) ->
     done, *_ = _run(tmp_path, None, str(given))
     assert done.returncode == 0, done.stderr
     assert given.exists() and not older.exists()
+
+
+def test_old_copies_in_other_folders_go_to_the_trash_with_distinct_names(tmp_path: Path) -> None:
+    other = tmp_path / "other"
+    (other / APP / "Contents/MacOS").mkdir(parents=True)
+    install = tmp_path / "apps"
+    (install / APP / "Contents/MacOS").mkdir(parents=True)
+    zip_path = tmp_path / "new.zip"
+    zip_path.write_bytes(_app_zip())
+    env_dirs = str(other)
+    # Same basename for both old copies, moved in the same second: the names must not clash.
+    done = subprocess.run(  # noqa: S603  # our own script, fixed arguments
+        [shutil.which("bash") or "bash", str(SCRIPT), str(zip_path)],
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "HOME": str(tmp_path / "home"),
+            "IPTV_INSTALL_DIR": str(install),
+            "IPTV_DOWNLOADS_DIR": str(tmp_path / "dl"),
+            "IPTV_TRASH_DIR": str(tmp_path / "trash"),
+            "IPTV_OTHER_APP_DIRS": env_dirs,
+            "IPTV_NO_OPEN": "1",
+            "TMPDIR": str(tmp_path),
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    entries = sorted(p.name for p in (tmp_path / "trash").iterdir())
+    assert len(entries) == 2 and len(set(entries)) == 2
+    assert all(e.startswith(APP) for e in entries)
+    assert not (other / APP).exists()
