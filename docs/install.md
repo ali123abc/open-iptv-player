@@ -45,6 +45,22 @@ folder too if you want.
 If you prefer no installer, the zip on the same page works too: unzip it anywhere and
 run `open-iptv-player.exe`.
 
+### One command instead (Windows)
+
+`scripts\install-windows.ps1` downloads the newest release's setup, runs it quietly for your
+user, clears the "downloaded from the internet" mark on that one file, moves older downloaded
+setups and zips to the Recycle Bin, and opens the app. It never changes SmartScreen, Defender
+or the execution policy of the computer, and your login, settings and downloaded films stay
+where they are.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
+powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1 -File "$HOME\Downloads\x.zip"
+```
+
+`-ExecutionPolicy Bypass` applies to that one run only. Use the second form for a test build
+from GitHub Actions: it needs a GitHub sign-in, so download it in your browser first.
+
 ## Your account
 
 Sign in with your provider's server address, username and password. They are stored in
