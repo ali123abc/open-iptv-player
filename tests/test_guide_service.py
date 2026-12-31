@@ -95,7 +95,7 @@ async def test_unexpected_errors_log_only_their_type(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     class Broken(GuideStore):
-        def is_stale(self, ttl: object = None) -> bool:
+        def is_stale(self, ttl: object = None, url: object = None) -> bool:
             raise RuntimeError(f"boom {URL}")
 
     broken = Broken(tmp_path / "broken.sqlite3")
@@ -186,3 +186,73 @@ async def test_the_providers_guide_id_reaches_every_lookup(store: GuideStore) ->
     shown: list[str] = []
     await show_now_next(guide, odd, lambda: True, shown.append, "demo-news")
     assert shown and "Evening Demo Bulletin" in shown[0]
+
+
+OTHER = "https://other.example.invalid/xmltv.php?username=demo_user2&password=demo_pass2"
+
+
+async def test_a_failing_source_is_not_asked_again_for_six_hours(
+    store: GuideStore, clock: Clock
+) -> None:
+    guide = Guide(store, URL)
+    with respx.mock:
+        route = respx.get(URL).respond(status_code=500)
+        assert await guide.refresh_if_stale() is False  # fails, and is remembered
+        assert route.call_count == 1
+        assert await guide.refresh_if_stale() is False  # the next launch does not retry
+        assert route.call_count == 1
+        assert await guide.refresh_if_stale(force=True) is False  # manual refresh still asks
+        assert route.call_count == 2
+        clock.now += 6 * 3600 + 1
+        route.respond(content=GUIDE)
+        assert await guide.refresh_if_stale() is True  # after the wait it tries again
+        assert route.call_count == 3
+        assert not store.recently_failed(URL)  # success clears the memory of the failure
+
+
+async def test_a_different_address_is_not_held_back_by_an_earlier_failure(
+    store: GuideStore,
+) -> None:
+    with respx.mock:
+        respx.get(URL).respond(status_code=500)
+        respx.get(OTHER).respond(content=GUIDE)
+        assert await Guide(store, URL).refresh_if_stale() is False
+        assert await Guide(store, OTHER).refresh_if_stale() is True  # not the failed source
+
+
+async def test_another_source_is_never_shown_the_old_guide(store: GuideStore) -> None:
+    with respx.mock:
+        respx.get(URL).respond(content=GUIDE)
+        respx.get(OTHER).respond(status_code=500)
+        first = Guide(store, URL)
+        assert await first.refresh_if_stale() is True
+        assert await first.lookup(["UK | Demo News HD"])  # its own guide shows
+        second = Guide(store, OTHER)  # another account or address, six hours not yet up
+        assert store.is_stale(url=OTHER) and not store.is_stale(url=URL)
+        assert await second.lookup(["UK | Demo News HD"]) == {}
+        assert await second.window(["UK | Demo News HD"], 0, 2e9) == {}
+        assert await second.refresh_if_stale() is False  # download failed: still nothing shown
+        assert await second.lookup(["UK | Demo News HD"]) == {}
+
+
+async def test_a_guide_stored_before_sources_were_recorded_is_kept(
+    store: GuideStore,
+) -> None:
+    with respx.mock:
+        respx.get(URL).respond(content=GUIDE)
+        await Guide(store, URL).refresh_if_stale()
+    store._db.execute("DELETE FROM state WHERE key = 'source'")
+    assert store.matches_source(OTHER) and not store.is_stale(url=OTHER)
+
+
+async def test_the_address_is_never_written_to_the_guide_file(
+    store: GuideStore, tmp_path: Path
+) -> None:
+    with respx.mock:
+        respx.get(URL).respond(status_code=500)
+        await Guide(store, URL).refresh_if_stale()
+        respx.get(OTHER).respond(content=GUIDE)
+        await Guide(store, OTHER).refresh_if_stale()
+    store.close()
+    raw = (tmp_path / "guide.sqlite3").read_bytes()
+    assert b"demo_pass" not in raw and b"demo_user" not in raw and b"example.invalid" not in raw

@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
+import secrets
 import sqlite3
 import tempfile
 import threading
@@ -31,6 +33,7 @@ KEEP_PAST = timedelta(hours=2)
 KEEP_AHEAD = timedelta(days=2)
 MAX_DOWNLOAD = 400 * 1024 * 1024  # bytes; a guide this big is not one we want
 DOWNLOAD_DEADLINE = 300.0  # seconds in all, however slowly the provider sends
+FAILURE_BACKOFF = timedelta(hours=6)  # a source that failed is not asked again for this long
 
 _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS channels (id TEXT PRIMARY KEY, names TEXT NOT NULL);"
@@ -92,27 +95,75 @@ class GuideStore:
 
     # ---- Refresh ----------------------------------------------------------------------
 
-    def is_stale(self, ttl: timedelta = GUIDE_TTL) -> bool:
-        """True when the guide is missing or older than ``ttl``.
+    def is_stale(self, ttl: timedelta = GUIDE_TTL, url: str | None = None) -> bool:
+        """True when the guide is missing, older than ``ttl``, or came from another source.
 
-        The URL is not stored (it can hold a password), so after the user changes the
-        guide source the caller simply refreshes.
+        The URL is not stored (it can hold a password): only a salted fingerprint of it,
+        so a different address or account is told apart from the one that was downloaded.
         """
         rows = self._run("SELECT value FROM state WHERE key = 'synced_at'", ())
-        return not rows or self._clock() - float(rows[0][0]) >= ttl.total_seconds()
+        if not rows or self._clock() - float(rows[0][0]) >= ttl.total_seconds():
+            return True
+        return url is not None and not self.matches_source(url)
+
+    def matches_source(self, url: str) -> bool:
+        """False when the stored guide is known to come from a different address.
+
+        A guide stored before sources were recorded is given the benefit of the doubt.
+        """
+        stored = self._state("source")
+        return stored is None or stored == self._fingerprint(url)
+
+    def recently_failed(self, url: str, backoff: timedelta = FAILURE_BACKOFF) -> bool:
+        """True when this same source failed within ``backoff`` (so launches don't retry)."""
+        failed_at, failed_source = self._state("failed_at"), self._state("failed_source")
+        if failed_at is None or failed_source != self._fingerprint(url):
+            return False
+        return self._clock() - float(failed_at) < backoff.total_seconds()
+
+    def _state(self, key: str) -> str | None:
+        rows = self._run("SELECT value FROM state WHERE key = ?", (key,))
+        return str(rows[0][0]) if rows else None
+
+    def _fingerprint(self, url: str) -> str:
+        salt = self._state("salt")
+        if salt is None:
+            salt = secrets.token_hex(16)
+            with self._lock:
+                self._db.execute("INSERT OR IGNORE INTO state VALUES ('salt', ?)", (salt,))
+            salt = self._state("salt") or salt
+        return hashlib.sha256(f"{salt}|{url}".encode()).hexdigest()[:24]
+
+    def _note_failure(self, url: str) -> None:
+        try:
+            fingerprint = self._fingerprint(url)
+            with self._lock:
+                self._db.executemany(
+                    "INSERT OR REPLACE INTO state VALUES (?, ?)",
+                    [("failed_at", str(self._clock())), ("failed_source", fingerprint)],
+                )
+        except sqlite3.Error:
+            pass  # remembering a failure is a courtesy; never fail because of it
 
     async def refresh(self, url: str, http: httpx.AsyncClient | None = None) -> None:
         """Download ``url`` and replace the stored guide. Raises ``GuideError`` only.
 
         An empty body is retried once, as Xtream load balancers sometimes send one.
         """
+        try:
+            await self._refresh(url, http)
+        except GuideError:
+            await asyncio.to_thread(self._note_failure, url)
+            raise
+
+    async def _refresh(self, url: str, http: httpx.AsyncClient | None) -> None:
         client = http or httpx.AsyncClient(timeout=60)
         try:
             with _spool() as tmp:
                 async with asyncio.timeout(DOWNLOAD_DEADLINE):
                     await _download(client, url, tmp)
                 tmp.seek(0)
-                await asyncio.to_thread(self._store, tmp)
+                await asyncio.to_thread(self._store, tmp, self._fingerprint(url))
         except TimeoutError:
             raise GuideError("Guide download took too long") from None
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
@@ -125,7 +176,7 @@ class GuideStore:
             if http is None:
                 await client.aclose()
 
-    def _store(self, source: IO[bytes]) -> None:
+    def _store(self, source: IO[bytes], fingerprint: str) -> None:
         now = self._clock()
         low, high = now - KEEP_PAST.total_seconds(), now + KEEP_AHEAD.total_seconds()
         channels: list[tuple[str, str]] = []
@@ -147,8 +198,9 @@ class GuideStore:
                 db.executemany("INSERT INTO programmes VALUES (?, ?, ?, ?, ?)", programmes)
                 db.executemany(
                     "INSERT OR REPLACE INTO state VALUES (?, ?)",
-                    [("synced_at", str(now))],
+                    [("synced_at", str(now)), ("source", fingerprint)],
                 )
+                db.execute("DELETE FROM state WHERE key IN ('failed_at', 'failed_source')")
                 db.execute("COMMIT")
             except BaseException:
                 db.execute("ROLLBACK")
