@@ -103,6 +103,7 @@ async def test_app_plays_channels_as_live_and_releases_on_back(
     app = App.__new__(App)  # the real one needs a page
     app.client, app.settings, app.streams = client, Settings(), OneStream()
     app.guide = app._player_guide_task = app.detail_view = None
+    app.live_view = app.switcher = app.guide_view = None
     app.home = ft.Row()
     monkeypatch.setattr(app, "show", shown.append)
 

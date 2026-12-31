@@ -34,7 +34,7 @@ def _app(category: str | None = "1") -> tuple[App, list[str]]:
         async def record_play(self, channel: LiveChannel) -> None:
             calls.append("record")
 
-    async def play_channel(channel: LiveChannel) -> None:
+    async def play_channel(channel: LiveChannel, **_: Any) -> None:
         calls.append("play")
 
     app.live_view = cast(Any, SimpleNamespace(browser=Browser()))
@@ -81,3 +81,42 @@ async def test_choosing_the_guide_tab_opens_it() -> None:
     event = cast(Any, SimpleNamespace(control=SimpleNamespace(selected_index=0)))
     await app._section_changed(event)
     assert view.opened == 1 and app.section.content is view
+
+
+async def test_channel_order_comes_from_the_list_opened_from() -> None:
+    app, _ = _app()
+    others = [CH, LiveChannel(stream_id=2, name="Sport"), LiveChannel(stream_id=3, name="Film")]
+    app._open_ring(others[1], others)
+    assert app.switcher is not None and app.switcher.ring.usable
+    played: list[int] = []
+
+    async def play(channel: LiveChannel, **_: Any) -> None:
+        played.append(channel.stream_id)
+
+    app.play_channel = play  # type: ignore[method-assign]
+    await app._switch_channel(others[2])
+    assert played == [3]
+    # A switch that was waiting when the viewer opened another list or left is dropped.
+    old = app.switcher
+    app._open_ring(others[0], others)
+    assert old is not app.switcher and old is not None
+    await old._play(others[2])
+    assert played == [3]
+    app._stop_switcher()
+    assert app.switcher is None
+    app._open_ring(CH, [CH])  # a list of one has nothing to flip to
+    assert app.switcher is not None and not app.switcher.ring.usable
+
+
+async def test_the_guide_hands_over_its_own_channel_order() -> None:
+    app, _ = _app()
+    seen: list[Any] = []
+
+    async def play_channel(channel: LiveChannel, **kwargs: Any) -> None:
+        seen.append(kwargs.get("order"))
+
+    app.play_channel = play_channel  # type: ignore[method-assign]
+    row = [CH, LiveChannel(stream_id=2, name="Sport")]
+    app.guide_view = cast(Any, SimpleNamespace(grid=SimpleNamespace(channels=row)))
+    await app.play_from_guide(CH)
+    assert seen == [row]
