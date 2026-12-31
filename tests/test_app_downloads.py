@@ -44,6 +44,7 @@ def make_app(manager: FakeManager, monkeypatch: pytest.MonkeyPatch) -> Any:
     app.streams = OneStream()
     app.detail_view = app.home = None
     app._player_guide_task = None
+    app.live_view = app.switcher = app.guide_view = None
     return app
 
 

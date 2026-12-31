@@ -12,6 +12,7 @@ from typing import Any, Literal
 import flet as ft
 import httpx
 
+from iptv_app.channel_order import ChannelRing, ChannelSwitcher
 from iptv_app.detail import MovieDetail, SeriesDetail
 from iptv_app.global_search import GlobalSearch
 from iptv_app.guide_grid import GuideGrid
@@ -85,6 +86,7 @@ class App:
         self._update_task: asyncio.Task[None] | None = None
         self.live_view: LiveView | None = None
         self.guide_view: GuideView | None = None
+        self.switcher: ChannelSwitcher | None = None
         self.sections: list[ft.Control] = []
         self.section = ft.Container(expand=True)
         self.home: ft.Control | None = None
@@ -372,10 +374,49 @@ class App:
         browser = self.live_view.browser if self.live_view is not None else None
         if browser is not None and browser.category_id != RECENT:
             await browser.record_play(channel)  # in Recent it would reshuffle the grid's rows
-        await self.play_channel(channel)
+        grid = self.guide_view.grid.channels if self.guide_view is not None else []
+        await self.play_channel(channel, order=grid)
 
-    async def play_channel(self, channel: LiveChannel, retries: int = 0) -> None:
+    def _open_ring(self, channel: LiveChannel, order: list[LiveChannel] | None) -> None:
+        """Remember the list this channel came from, for Previous and Next."""
+        if order is None:
+            browser = self.live_view.browser if self.live_view is not None else None
+            order = browser.channels if browser is not None else []
+        self._stop_switcher()
+        self.switcher = ChannelSwitcher(
+            ChannelRing(order, channel.stream_id), self._switch_channel, self._show_pending
+        )
+
+    def _stop_switcher(self) -> None:
+        if self.switcher is not None:
+            self.switcher.cancel()
+            self.switcher = None
+
+    def _step_channel(self, delta: int) -> None:
+        if self.switcher is not None:
+            self.switcher.press(delta)
+
+    def _show_pending(self, channel: LiveChannel) -> None:
+        player = self.streams.current
+        if isinstance(player, PlayerView):
+            player.show_pending(channel.name)
+
+    async def _switch_channel(self, channel: LiveChannel) -> None:
+        browser = self.live_view.browser if self.live_view is not None else None
+        if browser is not None and browser.category_id != RECENT:
+            await browser.record_play(channel)
+        await self.play_channel(channel, switching=True)
+
+    async def play_channel(
+        self,
+        channel: LiveChannel,
+        retries: int = 0,
+        order: list[LiveChannel] | None = None,
+        switching: bool = False,
+    ) -> None:
         self.detail_view = None  # Back returns to the channel list
+        if not switching and retries == 0:
+            self._open_ring(channel, order)  # opened from a list; a retry or a switch keeps it
         if self.client is not None:
 
             async def reconnect(attempt: int) -> None:
@@ -388,6 +429,7 @@ class App:
                 live=True,
                 retries=retries,
                 on_drop=reconnect,
+                on_step=self._step_channel if self.switcher and self.switcher.ring.usable else None,
             )
             self._stop_player_guide()
             player = self.streams.current
@@ -512,6 +554,7 @@ class App:
         next_up: NextUp | None = None,
         retries: int = 0,
         on_drop: Callable[[int], Awaitable[None]] | None = None,
+        on_step: Callable[[int], None] | None = None,
     ) -> None:
         self._stop_player_guide()  # a line still on its way belongs to the old stream
         offline = await self._offline_file(key)
@@ -533,6 +576,7 @@ class App:
                 autoplay_next=self.settings.autoplay_next,
                 on_drop=on_drop if live else None,
                 retries=retries,
+                on_step=on_step if live else None,
                 mpv_options=(
                     dict(LIVE_MPV_OPTIONS)
                     if live
@@ -568,6 +612,7 @@ class App:
     async def back_from_player(self) -> None:
         """Back to the movie or series page the stream came from, else the home view."""
         self._stop_player_guide()
+        self._stop_switcher()
         await self.streams.close()  # the player saves where it stopped as it is released
         await self._resume_downloads()
         if self.detail_view is not None:
