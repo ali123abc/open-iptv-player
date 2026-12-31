@@ -52,7 +52,7 @@ function Send-ToRecycleBin([string]$path) {
 
 function Clear-Mark([string]$path) {  # the "downloaded from the internet" mark, on this file only
     if (Get-Command Unblock-File -ErrorAction SilentlyContinue) {
-        Unblock-File -LiteralPath $path -ErrorAction SilentlyContinue
+        try { Unblock-File -LiteralPath $path } catch { }  # best effort
     }
 }
 
@@ -105,7 +105,7 @@ try {
         }
         Say "Newest release: $tag ($($asset.name))"
         Say 'Downloading it...'
-        $source = Join-Path $work $asset.name
+        $source = Join-Path $work (Split-Path $asset.name -Leaf)
         Invoke-WebRequest -Uri $url -OutFile $source -UseBasicParsing
     }
 

@@ -34,7 +34,7 @@ def test_never_changes_system_wide_protection() -> None:
         "HKLM",
     ):
         assert forbidden not in text.replace("SmartScreen, Defender or the execution", "")
-    assert "Unblock-File -LiteralPath $path" in text  # one file at a time
+    assert "Unblock-File -LiteralPath $path }" in text  # one file at a time
 
 
 def _release(tag: str, assets: list[str], base: str, prerelease: bool = False) -> dict:
@@ -79,6 +79,7 @@ def _run(
 ) -> tuple[subprocess.CompletedProcess[str], Path, Path, Path]:
     install, downloads, trash = tmp_path / "app", tmp_path / "dl", tmp_path / "trash"
     downloads.mkdir(exist_ok=True)
+    (tmp_path / "home").mkdir(exist_ok=True)
     env = {
         "PATH": "/usr/bin:/bin:/usr/local/bin",
         "HOME": str(tmp_path / "home"),
