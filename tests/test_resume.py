@@ -75,7 +75,9 @@ async def test_episode_resumes_where_it_stopped(
     tile = cast(ft.ListTile, view.episodes.controls[0])
     assert "Resume from 5:00" in cast(ft.Text, tile.subtitle).value
     assert tile.trailing is not None
-    assert cast(ft.ListTile, view.episodes.controls[1]).trailing is None
+    # No resume point: no "Start over", only the watched toggle.
+    other = cast(ft.Row, cast(ft.ListTile, view.episodes.controls[1]).trailing)
+    assert [b.tooltip for b in other.controls] == ["Mark as watched"]  # type: ignore[attr-defined]
     store.close()
 
 
