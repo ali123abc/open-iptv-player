@@ -14,3 +14,11 @@ The password never touches disk in plain text.
 ## Consequences
 
 Follow this unless a later ADR supersedes it.
+
+## Amendment (31 Dec): one keychain item
+
+The guide source used to be a second keychain item. macOS asks for the login password per
+item (and again after each unsigned reinstall), so the guide source now lives in the same
+`account` entry, which is read once per launch and cached in memory. An old separate
+`guide-url` item is merged into it on first read and deleted. Future secrets (such as a
+scores key) should join this entry rather than add items.

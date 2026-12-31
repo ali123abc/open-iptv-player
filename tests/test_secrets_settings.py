@@ -9,7 +9,7 @@ import pytest
 from keyring.backend import KeyringBackend
 from keyring.errors import KeyringError, PasswordDeleteError
 
-from iptv_core import Credentials
+from iptv_core import Credentials, secrets
 from iptv_core.secrets import (
     SERVICE,
     SecretStoreError,
@@ -53,7 +53,9 @@ def ring() -> Iterator[MemoryKeyring]:
     previous = keyring.get_keyring()
     fake = MemoryKeyring()
     keyring.set_keyring(fake)
+    secrets._cache = None
     yield fake
+    secrets._cache = None
     keyring.set_keyring(previous)
 
 
@@ -117,3 +119,35 @@ def test_an_older_settings_file_without_autoplay_defaults_to_on(tmp_path: Path) 
     path.write_text('{"theme": "signal"}', encoding="utf-8")
     loaded = load_settings(path)
     assert loaded.autoplay_next is True and loaded.theme == "signal"
+
+
+def test_account_and_guide_share_one_keychain_item(ring: MemoryKeyring, creds: Credentials) -> None:
+    save_credentials(creds)
+    save_guide_url("https://xtream.example.invalid/guide.xml")
+    assert list(ring.store) == [(SERVICE, "account")]
+    clear_credentials()
+    assert load_credentials() is None
+    assert load_guide_url() == "https://xtream.example.invalid/guide.xml"
+
+
+def test_keychain_is_read_once_per_launch(ring: MemoryKeyring, creds: Credentials) -> None:
+    save_credentials(creds)
+    secrets._cache = None  # a fresh launch
+    reads: list[str] = []
+    original = ring.get_password
+    ring.get_password = lambda s, u: (reads.append(u), original(s, u))[1]  # type: ignore[method-assign]
+    load_credentials()
+    load_guide_url()
+    load_credentials()
+    assert reads == ["account", "guide-url"]  # the second item is only the one-off legacy check
+
+
+def test_old_separate_guide_item_is_merged(ring: MemoryKeyring, creds: Credentials) -> None:
+    ring.store[(SERVICE, "account")] = json.dumps(
+        {"server_url": creds.server_url, "username": creds.username, "password": creds.password}
+    )
+    ring.store[(SERVICE, "guide-url")] = "https://xtream.example.invalid/old.xml"
+    assert load_credentials() == creds
+    assert load_guide_url() == "https://xtream.example.invalid/old.xml"
+    assert (SERVICE, "guide-url") not in ring.store
+    assert "old.xml" in ring.store[(SERVICE, "account")]
