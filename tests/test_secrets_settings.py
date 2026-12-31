@@ -141,7 +141,7 @@ def test_keychain_is_read_once_per_launch(ring: MemoryKeyring, creds: Credential
     load_credentials()
     load_guide_url()
     load_credentials()
-    assert reads == ["account", "guide-url", "scores-key"]  # the second item is only the one-off legacy check
+    assert reads == ["account", "guide-url", "scores-key"]  # extras: one-off legacy check
 
 
 def test_old_separate_guide_item_is_merged(ring: MemoryKeyring, creds: Credentials) -> None:
