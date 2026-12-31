@@ -17,6 +17,7 @@ from iptv_app.global_search import GlobalSearch
 from iptv_app.guide_grid import GuideGrid
 from iptv_app.guide_service import Guide, show_now_next
 from iptv_app.live_browser import RECENT, LiveBrowser
+from iptv_app.movies_home import MoviesHome
 from iptv_app.playback import NextUp, OneStream
 from iptv_app.theme import THEMES, apply_theme, find_theme
 from iptv_app.views.detail import MovieDetailView, SeriesDetailView
@@ -348,10 +349,26 @@ class App:
             on_category_opened=self.category_remembered(kind),
             start_category=self.settings.last_category.get(kind),
             on_resume=self.resume_title,
+            home=MoviesHome(browser) if kind == "movie" else None,
+            list_downloads=self._list_downloads if kind == "movie" else None,
+            play_download=self._play_download if kind == "movie" else None,
+            show_downloads=self._show_downloads if kind == "movie" else None,
         )
 
     async def _section_changed(self, e: ft.Event[ft.NavigationRail]) -> None:
-        index = e.control.selected_index or 0
+        await self._show_section(e.control.selected_index or 0)
+
+    async def _show_downloads(self) -> None:
+        """Quick action on the Movies page: go to the Downloads section, rail included."""
+        assert self.downloads_view is not None
+        index = self.sections.index(self.downloads_view)
+        rail = self.home.controls[0]
+        if isinstance(rail, ft.NavigationRail):
+            rail.selected_index = index
+            rail.update()
+        await self._show_section(index)
+
+    async def _show_section(self, index: int) -> None:
         view = self.sections[index]
         self.section.content = view
         self.section.update()

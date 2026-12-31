@@ -25,6 +25,19 @@ if TYPE_CHECKING:
     from iptv_core.settings import Settings
 
 
+# Category labels that mean adult-only films. The provider's ``is_adult`` marker is often
+# missing, so the name is checked too. Whole words, so "Essex" or "Sussex" never match.
+_ADULT_NAME = re.compile(
+    r"\b(adults?|xxx|porn\w*|erotic\w*|sex|hentai)\b|\b18\s*\+|\+\s*18\b",
+    re.IGNORECASE,
+)
+
+
+def is_adult_category(category: Category) -> bool:
+    """True when the provider flags the category as adult or its name says so."""
+    return category.is_adult or bool(_ADULT_NAME.search(category.category_name))
+
+
 class Language(StrEnum):
     ENGLISH = "english"
     OTHER = "other"
