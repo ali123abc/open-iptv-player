@@ -208,3 +208,25 @@ async def test_resume_waits_for_the_stream_and_retries_a_dropped_seek(
     assert fake.seeks == [754, 754, 754] and fake.position == 754
     await player.release()
     store.close()
+
+
+async def test_app_gives_films_the_preferred_languages_but_not_live(
+    client: XtreamClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iptv_app.main import App
+    from iptv_app.playback import OneStream
+    from iptv_core.settings import Settings
+
+    store = ProgressStore(tmp_path / "p.sqlite3")
+    shown: list[object] = []
+    app = App.__new__(App)
+    app.client, app.streams = client, OneStream()
+    app.settings = Settings(audio_language="fr", subtitle_language="off")
+    app.progress, app._player_guide_task, app.detail_view = store, None, None
+    monkeypatch.setattr(app, "show", shown.append)
+    await app.play("Demo Film", URL, key=movie_key(501))
+    film = cast(PlayerView, shown[-1])
+    assert film.video.configuration.mpv_properties == {"alang": "fre,fra,fr", "sid": "no"}
+    await app.play("Demo News", URL, live=True)
+    assert cast(PlayerView, shown[-1]).video.configuration.mpv_properties == {}
+    store.close()
