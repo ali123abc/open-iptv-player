@@ -81,3 +81,20 @@ def _texts(control: Any) -> list[ft.Text]:
         elif child is not None:
             found += _texts(child)
     return found
+
+
+async def test_copy_details_button_only_shows_when_wired_and_reports_the_click() -> None:
+    calls = Calls()
+    assert make(calls).copy_details.visible is False
+    clicked: list[str] = []
+
+    async def copy() -> None:
+        clicked.append("copied")
+
+    view = SettingsView(
+        DEFAULT.key, True, True, calls.theme, calls.updates, calls.autoplay, calls.sign_out,
+        on_copy_details=copy,
+    )  # fmt: skip
+    assert view.copy_details.visible is True
+    await cast(Any, view.copy_details.on_click)(None)
+    assert clicked == ["copied"]

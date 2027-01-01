@@ -20,6 +20,7 @@ class Action(Enum):
     VOLUME_DOWN = "volume_down"
     PREVIOUS_CHANNEL = "previous_channel"
     NEXT_CHANNEL = "next_channel"
+    HELP = "help"
 
 
 _KEYS = {
@@ -37,6 +38,8 @@ _KEYS = {
     "PAGE DOWN": Action.PREVIOUS_CHANNEL,
     "N": Action.NEXT_CHANNEL,
     "P": Action.PREVIOUS_CHANNEL,
+    "?": Action.HELP,
+    "F1": Action.HELP,
 }
 # A live channel can't be moved through, and only a live channel has others to flip to.
 _NOT_LIVE = {Action.SKIP_BACK, Action.SKIP_FORWARD}
@@ -67,3 +70,36 @@ def skip_target(position: float, duration: float, delta: float) -> float:
 
 def volume_after(volume: float, delta: float) -> float:
     return min(max(volume + delta, 0.0), 100.0)
+
+
+_WORDS = {
+    Action.PLAY_PAUSE: "Play or pause",
+    Action.FULLSCREEN: "Full screen",
+    Action.EXIT_FULLSCREEN: "Leave full screen",
+    Action.MUTE: "Mute",
+    Action.SKIP_BACK: f"Back {SKIP_BACK:.0f} seconds",
+    Action.SKIP_FORWARD: f"Forward {SKIP_FORWARD:.0f} seconds",
+    Action.VOLUME_UP: "Volume up",
+    Action.VOLUME_DOWN: "Volume down",
+    Action.PREVIOUS_CHANNEL: "Previous channel",
+    Action.NEXT_CHANNEL: "Next channel",
+    Action.HELP: "Show or hide this list",
+}
+_KEY_NAMES = {" ": "Space", "SPACE": "Space", "ESCAPE": "Esc", "ARROW LEFT": "Left",
+              "ARROW RIGHT": "Right", "ARROW UP": "Up", "ARROW DOWN": "Down",
+              "PAGE UP": "Page Up", "PAGE DOWN": "Page Down"}  # fmt: skip
+
+
+def shortcut_help(live: bool) -> list[tuple[str, str]]:
+    """``(keys, what it does)`` for every shortcut that works here, built from the key table.
+
+    A live channel can't be moved through (no skip keys); channel keys are for live only.
+    """
+    keys: dict[Action, list[str]] = {}
+    for key, action in _KEYS.items():
+        name = _KEY_NAMES.get(key, key)
+        if (action in _NOT_LIVE and live) or (action in _ONLY_LIVE and not live):
+            continue
+        if name not in keys.setdefault(action, []):
+            keys[action].append(name)
+    return [(" or ".join(names), _WORDS[action]) for action, names in keys.items()]

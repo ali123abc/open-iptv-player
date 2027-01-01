@@ -6,7 +6,15 @@ import flet as ft
 import flet_video as fv  # type: ignore[import-untyped]
 import pytest
 
-from iptv_app.player_keys import Action, action_for_key, skip_target, volume_after
+from iptv_app.player_keys import (
+    _KEYS,
+    _ONLY_LIVE,
+    Action,
+    action_for_key,
+    shortcut_help,
+    skip_target,
+    volume_after,
+)
 from iptv_app.views.player import PlayerView
 
 URL = "http://xtream.example.invalid/movie/demo_user/demo_pass/1.mkv"
@@ -141,3 +149,36 @@ async def test_forward_button_seeks_and_a_failing_player_is_survived(
 def test_space_alias_and_alt_are_handled() -> None:
     assert action_for_key("Space", live=False) is Action.PLAY_PAUSE
     assert action_for_key("F", live=False, alt=True) is None
+
+
+def test_help_lists_every_real_key_so_it_cannot_drift() -> None:
+    shown = " | ".join(keys for keys, _ in shortcut_help(live=False))
+    names = {"ESCAPE": "Esc", "ARROW LEFT": "Left", "ARROW RIGHT": "Right",
+             "ARROW UP": "Up", "ARROW DOWN": "Down", "SPACE": "Space", " ": "Space"}  # fmt: skip
+    live = " | ".join(keys for keys, _ in shortcut_help(live=True))
+    for key, action in _KEYS.items():
+        name = {**names, "PAGE UP": "Page Up", "PAGE DOWN": "Page Down"}.get(key, key)
+        assert name in (live if action in _ONLY_LIVE else shown)
+    assert "Page Up" not in shown  # channel keys mean nothing for a film
+    rows = set(_KEYS.values()) - {Action.SKIP_BACK, Action.SKIP_FORWARD}
+    assert len(shortcut_help(True)) == len(rows)
+
+
+def test_live_help_leaves_out_the_skip_keys_and_question_mark_opens_help() -> None:
+    what = [w for _, w in shortcut_help(live=True)]
+    assert not any("Back" in w or "Forward" in w for w in what)
+    assert action_for_key("?", live=True) is Action.HELP
+    assert action_for_key("F1", live=False) is Action.HELP
+    assert action_for_key("?", False, ctrl=True) is None
+
+
+async def test_the_help_card_opens_and_any_key_closes_it() -> None:
+    async def back() -> None: ...
+
+    view = PlayerView("Demo", URL, back, live=False)
+    assert view.help_card.visible is False
+    assert await view.handle_key("?") is True and view.help_card.visible is True
+    assert await view.handle_key("X") is True and view.help_card.visible is False  # consumed
+    assert await view.handle_key("F1") is True and view.help_card.visible is True
+    await view.do(Action.HELP)
+    assert view.help_card.visible is False

@@ -39,12 +39,21 @@ class SettingsView(ft.Container):
         has_scores_key: bool = False,
         on_scores_key: Callable[[str], Awaitable[None]] | None = None,
         on_scores_check: Callable[[], Awaitable[str]] | None = None,
+        on_copy_details: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.on_languages = on_languages
         self.hidden = hidden if hidden is not None else {}
         self.on_show_category = on_show_category
         self.on_scores_key = on_scores_key
         self.on_scores_check = on_scores_check
+        self.on_copy_details = on_copy_details
+        self.copy_details = ft.OutlinedButton(
+            "Copy details for support",
+            icon=ft.Icons.CONTENT_COPY,
+            tooltip="Copies the version, your system and recent warnings. No addresses.",
+            on_click=self._copy_details_clicked,
+            visible=on_copy_details is not None,
+        )
         self.on_theme = on_theme
         self.on_check_updates = on_check_updates
         self.on_autoplay = on_autoplay
@@ -127,7 +136,10 @@ class SettingsView(ft.Container):
                     self._section("Sports scores", self.scores_row),
                     self._section("Updates", self.updates),
                     self._section("Account", self.sign_out),
-                    self._section("About", ft.Text(ABOUT, selectable=True)),
+                    self._section(
+                        "About",
+                        ft.Column([ft.Text(ABOUT, selectable=True), self.copy_details]),
+                    ),
                 ],
                 spacing=metrics().gap_large,
                 scroll=ft.ScrollMode.AUTO,
@@ -208,6 +220,10 @@ class SettingsView(ft.Container):
         self.update()
         self.scores_result.value = await self.on_scores_check()
         self.update()
+
+    async def _copy_details_clicked(self, _: ft.Event[ft.OutlinedButton]) -> None:
+        if self.on_copy_details is not None:
+            await self.on_copy_details()
 
     async def _autoplay(self, _: ft.Event[ft.Switch]) -> None:
         await self.on_autoplay(bool(self.autoplay.value))
