@@ -32,6 +32,7 @@ from iptv_app.views.vod import VodView
 from iptv_app.vod_browser import VodBrowser, VodKind
 from iptv_core import Credentials, XtreamClient, favourites
 from iptv_core.cache import Catalogue, default_path
+from iptv_core.diagnostics import RecentLog, report
 from iptv_core.downloads import Download, DownloadManager, DownloadStore
 from iptv_core.downloads import default_db_path as downloads_db_path
 from iptv_core.downloads import default_folder as downloads_folder
@@ -55,6 +56,7 @@ from iptv_core.updates import check as check_updates
 from iptv_core.version import __version__
 
 log = logging.getLogger(__name__)
+RECENT_LOG = RecentLog()
 
 
 def episode_note(item: Movie | Series, title: str) -> str | None:
@@ -199,6 +201,7 @@ class App:
             self.settings.audio_language,
             self.settings.subtitle_language,
             self.set_languages,
+            self.copy_details,
         )
         guide_view = GuideView(
             GuideGrid(self.guide),
@@ -554,6 +557,16 @@ class App:
         if self.downloads is not None:
             await self.downloads.resume()
 
+    async def copy_details(self) -> None:
+        """Put the version, system and recent warnings (redacted) on the clipboard."""
+        try:
+            clipboard = ft.Clipboard()
+            self.page.services.append(clipboard)
+            await clipboard.set(report(list(RECENT_LOG.lines)))
+            self.page.show_dialog(ft.SnackBar(ft.Text("Copied. You can paste it into a message.")))
+        except Exception as exc:  # copying is a convenience, never a crash
+            log.warning("Copy details failed: %s", type(exc).__name__)
+
     async def back_from_player(self) -> None:
         """Back to the movie or series page the stream came from, else the home view."""
         self._stop_player_guide()
@@ -647,6 +660,8 @@ class App:
 
 
 async def main(page: ft.Page) -> None:
+    if RECENT_LOG not in logging.getLogger().handlers:
+        logging.getLogger().addHandler(RECENT_LOG)  # for "Copy details" in Settings
     page.title = "Open IPTV Player"
     page.padding = 0  # the side rail reaches the window's edges
     app = App(page)
