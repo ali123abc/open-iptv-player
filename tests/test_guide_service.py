@@ -297,3 +297,27 @@ async def test_empty_and_unreachable_guides_count_as_failures_too(
         respx.get(URL).mock(side_effect=httpx.ConnectError("no route"))
         assert await guide.refresh_if_stale() is False
     assert store.recently_failed(URL)
+
+
+async def test_window_of_is_keyed_by_the_callers_key_and_never_raises(
+    store: GuideStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert await Guide(store, "").window_of([(1, "Demo News", None)], T18, T18 + 3600) == {}
+    guide = Guide(store, URL)
+    with respx.mock:
+        respx.get(URL).respond(content=GUIDE)
+        await guide.refresh_if_stale()
+    got = await guide.window_of(
+        [(5, "Same name", "demo-news"), (6, "Same name", "demo-sport")], T18, T18 + 4 * 3600
+    )
+    assert set(got) == {5, 6} and got[5][0].title != got[6][0].title
+    other = Guide(store, "https://other.example.invalid/xmltv.php")  # another address
+    assert await other.window_of([(5, "x", "demo-news")], T18, T18 + 3600) == {}
+
+    def broken(*_: object) -> dict[int | str, list[Programme]]:
+        raise sqlite3.OperationalError(URL)
+
+    store.window_of = broken  # type: ignore[method-assign]
+    with caplog.at_level(logging.WARNING):
+        assert await guide.window_of([(5, "x", None)], T18, T18 + 3600) == {}
+    assert "demo_pass" not in caplog.text and "OperationalError" in caplog.text

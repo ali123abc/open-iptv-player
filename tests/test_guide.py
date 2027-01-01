@@ -221,3 +221,11 @@ async def test_window_of_same_id_twice_and_bad_input(store: GuideStore) -> None:
     assert [p.title for p in got[1]] == [p.title for p in got[2]]  # same guide, both rows
     assert store.window_of([(1, "a", "demo-news")], T18 + 10, T18) == {}  # reversed window
     assert store.window_of([], T18, T18 + 3600) == {}
+
+
+async def test_window_of_handles_many_ids_and_a_failing_database(store: GuideStore) -> None:
+    await _loaded(store)
+    many = [(i, f"Channel {i}", None) for i in range(1200)] + [(9999, "Demo News", None)]
+    assert set(store.window_of(many, T18, T18 + 3600)) == {9999}  # chunked, only one matches
+    store._db.close()  # a database problem gives nothing, never an error
+    assert store.window_of([(1, "Demo News", None)], T18, T18 + 3600) == {}
