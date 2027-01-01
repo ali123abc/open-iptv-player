@@ -42,6 +42,15 @@ SEEK_READY_TIMEOUT_SECS = 45  # a provider can take a while to open a film
 SEEK_ATTEMPTS = 5
 SEEK_TOLERANCE_SECS = 5
 SAVE_EVERY_SECS = 10  # how often the position is kept; a crash loses at most this much
+MINI_WIDTH, MINI_HEIGHT, MINI_MARGIN = 320, 180, 16
+MINI_LAYOUT: dict[str, Any] = {
+    "width": MINI_WIDTH,
+    "height": MINI_HEIGHT,
+    "right": MINI_MARGIN,
+    "bottom": MINI_MARGIN,
+    "border_radius": 12,
+    "clip_behavior": ft.ClipBehavior.ANTI_ALIAS,
+}
 TRACK = ft.Colors.with_opacity(0.3, ft.Colors.ON_SURFACE)
 
 
@@ -111,7 +120,12 @@ class PlayerView(ft.Container):
         on_drop: Callable[[int], Awaitable[None]] | None = None,
         retries: int = 0,
         on_step: Callable[[int], None] | None = None,
+        on_minimise: Callable[[], Awaitable[None]] | None = None,
+        mini: bool = False,
+        on_expand: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
+        self.mini = mini and live  # the corner player is for live channels only
+        self._on_minimise = on_minimise if live and not self.mini else None
         # Live only: ``on_step(-1 or +1)`` asks for the previous or next channel in the list.
         self._on_step = on_step if live else None
         # Live only: ``on_drop(n)`` opens the same channel again as retry n.
@@ -189,7 +203,9 @@ class PlayerView(ft.Container):
             autoplay=True,
             expand=True,
             title="Open IPTV Player",
-            controls={
+            controls=self._mini_controls(back, on_expand)
+            if self.mini
+            else {
                 fv.VideoControlsMode.NORMAL: _controls(
                     [back_button, heading(self.guides[0])], live, self._extras(0)
                 ),
@@ -251,7 +267,8 @@ class PlayerView(ft.Container):
                 expand=True,
             ),
             bgcolor=ft.Colors.SHADOW,
-            expand=True,
+            expand=not self.mini,
+            **(MINI_LAYOUT if self.mini else {}),
         )
 
     def _next_button(self) -> ft.IconButton:
@@ -310,12 +327,69 @@ class PlayerView(ft.Container):
         self._countdown = None  # so releasing this player doesn't cancel its own hand-over
         await self.next_up.play()
 
+    def _mini_controls(
+        self,
+        close: Callable[..., Awaitable[None]],
+        on_expand: Callable[[], Awaitable[None]] | None,
+    ) -> dict[fv.VideoControlsMode, fv.MaterialDesktopVideoControls]:
+        """The corner player's own bars: title, make big again, close. Nothing else fits."""
+
+        async def expand(_: ft.Event[ft.IconButton]) -> None:
+            if on_expand is not None:
+                await on_expand()
+
+        top: list[ft.Control] = [
+            ft.IconButton(
+                ft.Icons.OPEN_IN_FULL,
+                tooltip="Full size",
+                on_click=expand,
+                icon_color=ft.Colors.ON_SURFACE,
+                icon_size=18,
+            ),
+            ft.Text(
+                self.title,
+                no_wrap=True,
+                overflow=ft.TextOverflow.ELLIPSIS,
+                theme_style=ft.TextThemeStyle.LABEL_MEDIUM,
+                width=170,
+            ),
+            ft.IconButton(
+                ft.Icons.CLOSE,
+                tooltip="Close",
+                on_click=close,
+                icon_color=ft.Colors.ON_SURFACE,
+                icon_size=18,
+            ),
+        ]
+        bars = fv.MaterialDesktopVideoControls(
+            visible_on_mount=True,
+            display_seek_bar=False,
+            top_button_bar=top,
+            bottom_button_bar=[fv.VideoPlayOrPauseButton(), fv.VideoVolumeButton()],
+            button_bar_height=36,
+            button_bar_button_color=ft.Colors.ON_SURFACE,
+        )
+        return {fv.VideoControlsMode.NORMAL: bars, fv.VideoControlsMode.FULLSCREEN: bars}
+
     def _extras(self, which: int) -> list[ft.Control]:
         skips = self.skip_buttons[which] if self.skip_buttons else []
         subtitles = self.subtitle_buttons[which : which + 1]
         following = self.next_buttons[which : which + 1]
         channels = self.channel_buttons[which] if self.channel_buttons else []
-        return [*channels, *skips, *following, *subtitles]
+        mini = [self._minimise_button()] if self._on_minimise else []
+        return [*mini, *channels, *skips, *following, *subtitles]
+
+    def _minimise_button(self) -> ft.IconButton:
+        async def click(_: ft.Event[ft.IconButton]) -> None:
+            if self._on_minimise is not None:
+                await self._on_minimise()
+
+        return ft.IconButton(
+            ft.Icons.PICTURE_IN_PICTURE_ALT,
+            tooltip="Keep watching in a small window",
+            on_click=click,
+            icon_color=ft.Colors.ON_SURFACE,
+        )
 
     def _channel_buttons(self) -> list[ft.Control]:
         def button(icon: ft.IconData, tip: str, action: Action) -> ft.IconButton:

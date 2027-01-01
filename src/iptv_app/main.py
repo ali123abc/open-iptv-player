@@ -85,6 +85,8 @@ class App:
 
     def __init__(self, page: ft.Page) -> None:
         self.page = page
+        self.mini: PlayerView | None = None
+        self.live_channel: LiveChannel | None = None
         self.settings: Settings = load_settings()
         self.client: XtreamClient | None = None
         self.catalogue: Catalogue | None = None
@@ -120,8 +122,50 @@ class App:
             await self.show_home(creds)
 
     def show(self, view: ft.Control) -> None:
-        self.page.controls.clear()
+        if isinstance(view, PlayerView) and view.mini:
+            # The corner player sits over whatever screen is showing and survives changing it.
+            self._drop_mini()
+            self.page.overlay.append(view)
+            self.mini = view
+            self.page.update()
+            return
+        if isinstance(view, PlayerView):
+            self._drop_mini()  # a full size stream replaces the small one (OneStream releases it)
+        self.page.controls.clear()  # other screens leave the small window where it is
         self.page.add(view)
+
+    def _drop_mini(self) -> None:
+        """Take the corner player off the page. The stream itself is released by OneStream."""
+        mini, self.mini = self.mini, None
+        if mini is not None and mini in self.page.overlay:
+            self.page.overlay.remove(mini)
+            self.page.update()
+
+    async def minimise_player(self) -> None:
+        """Keep the live channel going in a small window while the screen behind is used.
+
+        The channel is opened again in the corner (one connection: the big player is released
+        first), so there is a short reconnect.
+        """
+        channel = self.live_channel
+        if channel is None or self.home is None:
+            return
+        self._stop_switcher()
+        self._stop_player_guide()
+        await self.streams.close()  # release the big player while it is still on the page
+        self.show(self.home)
+        await self.play_channel(channel, mini=True)
+
+    async def expand_mini(self) -> None:
+        channel = self.live_channel
+        if channel is not None:
+            await self.play_channel(channel)
+
+    async def close_mini(self) -> None:
+        self._stop_player_guide()
+        await self.streams.close()
+        self._drop_mini()
+        await self._resume_downloads()
 
     def show_sign_in(self) -> None:
         self.show(sign_in_view(self.signed_in))
@@ -547,7 +591,9 @@ class App:
         order: list[LiveChannel] | None = None,
         switching: bool = False,
         wanted: Callable[[], bool] | None = None,
+        mini: bool = False,
     ) -> None:
+        self.live_channel = channel
         self.detail_view = None  # Back returns to the channel list
         if not switching and retries == 0:
             self._open_ring(channel, order)  # opened from a list; a retry or a switch keeps it
@@ -555,7 +601,7 @@ class App:
 
             async def reconnect(attempt: int) -> None:
                 # The same channel again; the old stream is released first (one connection).
-                await self.play_channel(channel, retries=attempt)
+                await self.play_channel(channel, retries=attempt, mini=mini)
 
             await self.play(
                 channel.name,
@@ -563,8 +609,13 @@ class App:
                 live=True,
                 retries=retries,
                 on_drop=reconnect,
-                on_step=self._step_channel if self.switcher and self.switcher.ring.usable else None,
+                on_step=(
+                    self._step_channel
+                    if not mini and self.switcher and self.switcher.ring.usable
+                    else None
+                ),
                 wanted=wanted,
+                mini=mini,
             )
             self._stop_player_guide()
             player = self.streams.current
@@ -691,6 +742,7 @@ class App:
         on_drop: Callable[[int], Awaitable[None]] | None = None,
         on_step: Callable[[int], None] | None = None,
         wanted: Callable[[], bool] | None = None,
+        mini: bool = False,
     ) -> None:
         """Open a stream. ``wanted`` is asked again just before it opens, under the one-stream
         lock: a channel switch the viewer has since left must not start a stream."""
@@ -711,7 +763,7 @@ class App:
             player = PlayerView(
                 title,
                 url,
-                on_back=self.back_from_player,
+                on_back=self.close_mini if mini else self.back_from_player,
                 live=live,
                 progress=self.progress if key else None,
                 key=key,
@@ -721,6 +773,9 @@ class App:
                 on_drop=on_drop if live else None,
                 retries=retries,
                 on_step=on_step if live else None,
+                on_minimise=self.minimise_player if live and not mini else None,
+                mini=mini,
+                on_expand=self.expand_mini if mini else None,
                 mpv_options=(
                     dict(LIVE_MPV_OPTIONS)
                     if live
@@ -762,6 +817,7 @@ class App:
         self._stop_player_guide()
         self._stop_switcher()
         await self.streams.close()  # the player saves where it stopped as it is released
+        self._drop_mini()
         await self._resume_downloads()
         if self.detail_view is not None:
             refresh = getattr(self.detail_view, "refresh_progress", None)
@@ -774,8 +830,9 @@ class App:
     async def back_to_home(self) -> None:
         self._stop_switcher()
         self.detail_view = None
-        await self.streams.close()
-        await self._resume_downloads()
+        if self.mini is None:  # a small window keeps its stream (and the downloads paused)
+            await self.streams.close()
+            await self._resume_downloads()
         if self.home is not None:
             self.show(self.home)
         if isinstance(self.section.content, VodView):
@@ -797,6 +854,7 @@ class App:
             self._update_task.cancel()
             self._update_task = None
         await self.streams.close()
+        self._drop_mini()
         if self.downloads is not None:
             await self.downloads.pause()
             self.downloads = None

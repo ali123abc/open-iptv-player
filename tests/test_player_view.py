@@ -103,7 +103,7 @@ async def test_app_plays_channels_as_live_and_releases_on_back(
     app = App.__new__(App)  # the real one needs a page
     app.client, app.settings, app.streams = client, Settings(), OneStream()
     app.guide = app._player_guide_task = app.detail_view = None
-    app.live_view = app.switcher = app.guide_view = None
+    app.live_view = app.switcher = app.guide_view = app.mini = None
     app.home = ft.Row()
     monkeypatch.setattr(app, "show", shown.append)
 
@@ -133,3 +133,129 @@ async def test_subtitle_button_toggles_and_live_has_none() -> None:
     await player.toggle_subtitles()
     assert player.video.subtitle_track == fv.VideoSubtitleTrack.auto()
     assert all(b.icon == ft.Icons.SUBTITLES for b in player.subtitle_buttons)
+
+
+def _mini_player(live: bool = True) -> PlayerView:
+    async def back() -> None: ...
+
+    return PlayerView("Demo News", URL, back, live=live, mini=True)
+
+
+def test_the_corner_player_is_small_live_only_and_has_its_own_bars() -> None:
+    mini = _mini_player()
+    assert mini.mini and not mini.expand
+    assert (mini.width, mini.height, mini.right, mini.bottom) == (320, 180, 16, 16)
+    bars = mini.video.controls
+    assert set(bars) == {NORMAL, FULLSCREEN} and not bars[NORMAL].display_seek_bar
+    assert not _mini_player(live=False).mini  # films are never put in the corner
+    big, _ = _player(live=True)
+    assert big.mini is False and big.expand
+
+
+def test_the_big_live_player_offers_the_small_window_and_the_corner_one_does_not() -> None:
+    async def back() -> None: ...
+
+    async def minimise() -> None: ...
+
+    with_button = PlayerView("Demo News", URL, back, live=True, on_minimise=minimise)
+    assert any(c.tooltip == "Keep watching in a small window" for c in with_button._extras(0))
+    assert not _player(live=True)[0]._extras(0)  # nothing wired: no button
+    film = PlayerView("Demo Film", URL, back, live=False, on_minimise=minimise)
+    tips = [getattr(c, "tooltip", "") for c in film._extras(0)]
+    assert "Keep watching in a small window" not in tips
+
+
+async def test_minimise_expand_and_close_keep_one_stream_and_the_small_window(
+    monkeypatch: pytest.MonkeyPatch, client: XtreamClient
+) -> None:
+    events: list[str] = []
+
+    async def release(self: PlayerView) -> None:
+        events.append(f"release {'mini' if self.mini else 'big'}")
+
+    monkeypatch.setattr(PlayerView, "release", release)
+    page = SimpleNamespace(overlay=[], controls=[], update=lambda: None, add=lambda v: None)
+    page.add = page.controls.append
+    app = App.__new__(App)
+    app.page = cast(Any, page)
+    app.client, app.settings, app.streams = client, Settings(), OneStream()
+    app.guide = app._player_guide_task = app.detail_view = None
+    app.live_view = app.switcher = app.guide_view = app.mini = None
+    app.downloads = None
+    app.home = ft.Row()
+    app.live_channel = None
+
+    await app.play_channel(LiveChannel(stream_id=1, name="Demo News"))
+    big = app.streams.current
+    assert isinstance(big, PlayerView) and not big.mini and page.controls == [big]
+
+    await app.minimise_player()  # big one released first, then the small one opens
+    small = app.streams.current
+    assert events == ["release big"]
+    assert isinstance(small, PlayerView) and small.mini and page.overlay == [small]
+    assert page.controls == [app.home] and app.mini is small
+
+    await app.play("Demo Film", client.movie_url(Movie(stream_id=2, name="Demo Film")))
+    assert page.overlay == [] and app.mini is None  # a film takes over the screen
+    assert events == ["release big", "release mini"]
+
+    await app.play_channel(LiveChannel(stream_id=1, name="Demo News"))
+    await app.minimise_player()
+    await app.expand_mini()  # the corner player is released, a full one opens
+    assert page.overlay == [] and not cast(PlayerView, app.streams.current).mini
+
+    await app.minimise_player()
+    await app.close_mini()
+    assert app.streams.current is None and page.overlay == [] and app.mini is None
+
+
+async def test_the_small_window_survives_other_screens_and_back_is_safe(
+    monkeypatch: pytest.MonkeyPatch, client: XtreamClient
+) -> None:
+    released: list[str] = []
+
+    async def release(self: PlayerView) -> None:
+        released.append(self.title)
+
+    monkeypatch.setattr(PlayerView, "release", release)
+    page = SimpleNamespace(overlay=[], controls=[], update=lambda: None)
+    page.add = page.controls.append
+    app = App.__new__(App)
+    app.page = cast(Any, page)
+    app.client, app.settings, app.streams = client, Settings(), OneStream()
+    app.guide = app._player_guide_task = app.detail_view = None
+    app.live_view = app.switcher = app.guide_view = app.mini = None
+    app.downloads = None
+    app.home = ft.Row()
+    app.live_channel = None
+    app.section = ft.Container()
+    await app.minimise_player()  # nothing is playing: nothing opens
+    assert app.streams.current is None and page.overlay == []
+
+    await app.play_channel(LiveChannel(stream_id=1, name="Demo News"))
+    await app.minimise_player()
+    small = app.streams.current
+    app.show(ft.Row())  # a detail page or another screen
+    assert page.overlay == [small] and app.streams.current is small and released == ["Demo News"]
+    await app.back_to_home()  # leaving that page must not stop the small window
+    assert page.overlay == [small] and app.streams.current is small
+    await app.back_from_player()
+    assert page.overlay == [] and app.streams.current is None
+
+
+async def test_the_small_players_buttons_call_expand_and_close() -> None:
+    calls: list[str] = []
+
+    async def back() -> None:
+        calls.append("close")
+
+    async def expand() -> None:
+        calls.append("expand")
+
+    mini = PlayerView("Demo News", URL, back, live=True, mini=True, on_expand=expand)
+    assert mini._on_step is None  # no channel stepping in the corner
+    top = mini.video.controls[NORMAL].top_button_bar
+    buttons = {c.tooltip: c for c in top if isinstance(c, ft.IconButton)}
+    await cast(Any, buttons["Full size"].on_click)(None)
+    await cast(Any, buttons["Close"].on_click)(None)
+    assert calls == ["expand", "close"]

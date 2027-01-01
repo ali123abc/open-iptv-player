@@ -182,7 +182,7 @@ async def test_app_passes_the_resume_point_to_the_player(
     app = App.__new__(App)  # the real one needs a page
     app.client, app.settings, app.streams = client, Settings(), OneStream()
     app.progress, app._player_guide_task, app.detail_view = store, None, None
-    app.switcher = None
+    app.switcher = app.mini = None
     monkeypatch.setattr(app, "show", shown.append)
     await app.play("Demo Film", URL, key=movie_key(501), start=754.0)
     player = cast(PlayerView, shown[-1])
@@ -227,7 +227,7 @@ async def test_app_gives_films_the_preferred_languages_but_not_live(
     app.client, app.streams = client, OneStream()
     app.settings = Settings(audio_language="fr", subtitle_language="off")
     app.progress, app._player_guide_task, app.detail_view = store, None, None
-    app.switcher = None
+    app.switcher = app.mini = None
     monkeypatch.setattr(app, "show", shown.append)
     await app.play("Demo Film", URL, key=movie_key(501))
     film = cast(PlayerView, shown[-1])
