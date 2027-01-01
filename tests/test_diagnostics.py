@@ -62,3 +62,8 @@ def test_addresses_are_removed_not_just_passwords() -> None:
 def test_report_scrubs_raw_lines_it_is_given() -> None:
     raw = "bad https://xtream.example.invalid/x?password=demo_pass"
     assert "xtream.example.invalid" not in report([raw]) and "demo_pass" not in scrub(raw)
+
+
+def test_single_word_hosts_with_a_port_and_ipv6_are_removed() -> None:
+    text = scrub("Cannot connect to myserver:8080 and [2001:db8::1]:8080, code 503")
+    assert "myserver" not in text and "2001" not in text and "503" in text

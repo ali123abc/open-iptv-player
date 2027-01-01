@@ -17,6 +17,8 @@ from iptv_core.version import __version__
 _ADDRESS = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://\S+")
 _HOST = re.compile(r"(?i)\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?\b(?:/\S*)?")
 _IPV4 = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b(?:/\S*)?")
+_HOST_PORT = re.compile(r"\b[\w-]+:\d{2,5}\b")
+_IPV6 = re.compile(r"\[?[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}\]?(?::\d+)?", re.IGNORECASE)
 _STREAM_PATH = re.compile(r"(?i)/(?:live|movie|series|timeshift)/\S+")
 KEEP = 30
 MAX_LINE = 300
@@ -25,7 +27,7 @@ MAX_LINE = 300
 def scrub(text: str) -> str:
     """Remove credentials AND addresses: this text leaves the machine, so no host or stream id."""
     text = redact(text)
-    for pattern in (_ADDRESS, _IPV4, _HOST, _STREAM_PATH):
+    for pattern in (_ADDRESS, _IPV4, _HOST, _HOST_PORT, _IPV6, _STREAM_PATH):
         text = pattern.sub("<address removed>", text)
     return text
 
