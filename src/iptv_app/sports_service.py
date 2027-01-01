@@ -53,9 +53,10 @@ class SportsService:
             return SportsResult()
         try:
             channels = await all_live_channels(self._catalogue)
-            ids = {c.name: c.epg_channel_id for c in channels if c.epg_channel_id}
-            listings = await guide.window(
-                [c.name for c in channels], now, now + DAYS_AHEAD * 86400, ids
+            listings = await guide.window_of(
+                [(c.stream_id, c.name, c.epg_channel_id) for c in channels],
+                now,
+                now + DAYS_AHEAD * 86400,
             )
             until = now + DAYS_AHEAD * 86400
             fixtures = upcoming(listings, channels, now, until)

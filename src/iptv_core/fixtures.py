@@ -154,21 +154,19 @@ class _Slot:
 
 
 def upcoming(
-    listings: Mapping[str, Iterable[Programme]],
+    listings: Mapping[int, Iterable[Programme]],
     channels: Iterable[LiveChannel],
     at: float,
     until: float,
 ) -> list[Fixture]:
     """Football on air at ``at`` or starting before ``until``, soonest first.
 
-    ``listings`` maps a channel name to its programmes; channels sharing a name share
-    them. Listings of one match (same teams, kick-offs within ten minutes) are merged.
+    ``listings`` maps a channel's stream id to its programmes. Listings of one match (same
+    teams, kick-offs within ten minutes) are merged.
     """
-    by_name: dict[str, list[LiveChannel]] = {}
-    for ch in channels:
-        by_name.setdefault(ch.name, []).append(ch)
+    by_id = {ch.stream_id: ch for ch in channels}
     merged: dict[str, list[_Slot]] = {}
-    for name, progs in listings.items():
+    for stream_id, progs in listings.items():
         for prog in progs:
             if prog.stop <= at or prog.start >= until or not is_match_programme(prog):
                 continue
@@ -178,7 +176,7 @@ def upcoming(
             if slot is None:
                 slot = _Slot(prog.start, prog.stop, prog.title, home, away, comp, {})
                 slots.append(slot)
-            for ch in by_name.get(name, []):
+            if (ch := by_id.get(stream_id)) is not None:
                 slot.channels[ch.stream_id] = ch
     out = [
         Fixture(
@@ -211,19 +209,17 @@ class Highlight:
 
 
 def highlights(
-    listings: Mapping[str, Iterable[Programme]],
+    listings: Mapping[int, Iterable[Programme]],
     channels: Iterable[LiveChannel],
     at: float,
     until: float,
     limit: int = 6,
 ) -> list[Highlight]:
     """Football highlights and recap programmes on air or coming up, one per title."""
-    by_name: dict[str, LiveChannel] = {}
-    for ch in channels:
-        by_name.setdefault(ch.name, ch)
+    by_id = {ch.stream_id: ch for ch in channels}
     found: dict[str, Highlight] = {}
-    for name, progs in listings.items():
-        channel = by_name.get(name)
+    for stream_id, progs in listings.items():
+        channel = by_id.get(stream_id)
         for prog in progs:
             if channel is None or prog.stop <= at or prog.start >= until:
                 continue
