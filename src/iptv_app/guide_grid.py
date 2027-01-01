@@ -80,7 +80,7 @@ class GuideGrid:
     start: float = 0.0
     row: int = 0
     focus: float = 0.0  # the time the selection sits at; picks the cell in the chosen row
-    _data: dict[str, list[Programme]] = field(default_factory=dict)
+    _data: dict[int | str, list[Programme]] = field(default_factory=dict)
 
     # ---- Data -------------------------------------------------------------------------
 
@@ -105,26 +105,25 @@ class GuideGrid:
         if self.guide is None or not self.channels:
             self._data = {}
             return
-        names = [c.name for c in self.channels]
-        ids = {c.name: c.epg_channel_id for c in self.channels if c.epg_channel_id}
-        self._data = await self.guide.window(names, self.start, self.end, ids)
+        entries = [(c.stream_id, c.name, c.epg_channel_id) for c in self.channels]
+        self._data = await self.guide.window_of(entries, self.start, self.end)
 
     @property
     def rows(self) -> list[GridRow]:
         return [
-            GridRow(c, layout(self._data.get(c.name, []), self.start, self.end))
+            GridRow(c, layout(self._data.get(c.stream_id, []), self.start, self.end))
             for c in self.channels
         ]
 
     def rows_for(self, index: int) -> list[Cell]:
         """The cells of one channel's row, for drawing only the rows on screen."""
         channel = self.channels[index]
-        return layout(self._data.get(channel.name, []), self.start, self.end)
+        return layout(self._data.get(channel.stream_id, []), self.start, self.end)
 
     @property
     def matched(self) -> int:
         """How many channels have any programme in the window, for the guide check."""
-        return sum(1 for c in self.channels if self._data.get(c.name))
+        return sum(1 for c in self.channels if self._data.get(c.stream_id))
 
     def now_fraction(self) -> float | None:
         """Where the now marker sits across the window, or ``None`` when it is off screen."""
@@ -141,7 +140,7 @@ class GuideGrid:
         channel = self.selected_channel
         if channel is None:
             return None
-        row = GridRow(channel, layout(self._data.get(channel.name, []), self.start, self.end))
+        row = GridRow(channel, layout(self._data.get(channel.stream_id, []), self.start, self.end))
         return row.cell_at(self.focus)
 
     def shift(self, steps: int) -> bool:

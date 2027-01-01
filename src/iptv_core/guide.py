@@ -262,17 +262,33 @@ class GuideStore:
 
         Names with no guide entry, or no programme in the window, are left out. Never
         raises: a database problem gives an empty result (rule 6). ``epg_ids`` maps a channel
-        name to the guide id the provider gives it, which is tried before the name.
+        name to the guide id the provider gives it, which is tried before the name. Repeated
+        names share one answer: use ``window_of`` when each channel needs its own.
+        """
+        entries = [(n, n, (epg_ids or {}).get(n)) for n in dict.fromkeys(channel_names)]
+        return {str(k): v for k, v in self.window_of(entries, start, end).items()}
+
+    def window_of(
+        self,
+        channels: Iterable[tuple[int | str, str, str | None]],
+        start: float,
+        end: float,
+    ) -> dict[int | str, list[Programme]]:
+        """Programmes overlapping ``[start, end)`` per channel, keyed by the caller's key.
+
+        Each entry is ``(key, name, epg_id)``; the key is normally the stream id, so two
+        channels with the same name are matched one by one. The guide id wins, then the name.
+        Channels with no guide entry or no programme in the window are left out. Never raises.
         """
         if end <= start:
             return {}
         try:
-            by_id: dict[str, list[str]] = {}
-            for name in dict.fromkeys(channel_names):
-                channel_id = self._match(name, (epg_ids or {}).get(name))
+            by_id: dict[str, list[int | str]] = {}
+            for key, name, epg_id in channels:
+                channel_id = self._match(name, epg_id)
                 if channel_id is not None:
-                    by_id.setdefault(channel_id, []).append(name)
-            found: dict[str, list[Programme]] = {}
+                    by_id.setdefault(channel_id, []).append(key)
+            found: dict[int | str, list[Programme]] = {}
             ids = list(by_id)
             for i in range(0, len(ids), 500):  # stay under SQLite's variable limit
                 chunk = ids[i : i + 500]
@@ -284,8 +300,8 @@ class GuideStore:
                 )
                 rows = self._run(sql, (*chunk, start, end))
                 for row in rows:
-                    for name in by_id[row[0]]:
-                        found.setdefault(name, []).append(Programme(*row))
+                    for key in by_id[row[0]]:
+                        found.setdefault(key, []).append(Programme(*row))
             return found
         except sqlite3.Error:
             return {}

@@ -139,6 +139,29 @@ class Guide:
             log.warning("Guide window lookup failed: %s", type(exc).__name__)
             return {}
 
+    async def window_of(
+        self,
+        channels: Iterable[tuple[int | str, str, str | None]],
+        start: float,
+        end: float,
+    ) -> dict[int | str, list[Programme]]:
+        """Like ``window`` but keyed by the caller's key (the stream id), one match per channel."""
+        url = self.url
+        if not url:
+            return {}
+        wanted = list(channels)
+
+        def run() -> dict[int | str, list[Programme]]:
+            if not self.store.matches_source(url):
+                return {}
+            return self.store.window_of(wanted, start, end)
+
+        try:
+            return await asyncio.to_thread(run)
+        except Exception as exc:
+            log.warning("Guide window lookup failed: %s", type(exc).__name__)
+            return {}
+
 
 async def show_now_next(
     guide: Guide,

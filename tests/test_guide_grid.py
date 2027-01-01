@@ -186,3 +186,21 @@ async def test_load_matches_on_the_providers_guide_id(grid: GuideGrid) -> None:
     await grid.load()
     assert grid.matched == 1
     assert grid.rows[0].cells[0].programme is not None
+
+
+async def test_channels_with_the_same_name_each_get_their_own_guide(grid: GuideGrid) -> None:
+    twin_news = LiveChannel(stream_id=10, name="Demo Sport", epg_channel_id="demo-news")
+    twin_sport = LiveChannel(stream_id=11, name="Demo Sport")  # no id: matched by name
+    plus_one = LiveChannel(stream_id=12, name="Demo News +1")  # name only, its own guide channel
+    grid.reset([twin_news, twin_sport, plus_one])
+    await grid.load()
+    first, second, third = grid.rows
+    assert first.cells[0].programme is not None
+    assert first.cells[0].programme.title == "Evening Demo Bulletin"  # its own id beat the name
+    titles = [c.programme and c.programme.title for c in second.cells]
+    assert "Demo Match" in titles  # the twin without an id used the name
+    assert third.cells[0].programme is None or third.cells[0].programme.title != (
+        "Evening Demo Bulletin"
+    )  # "+1" never takes the base channel's programmes
+    assert grid.matched >= 2
+    assert grid.rows_for(0)[0].programme is not None  # the drawn-row path agrees
