@@ -37,7 +37,10 @@ def _app(category: str | None = "1") -> tuple[App, list[str]]:
     async def play_channel(channel: LiveChannel) -> None:
         calls.append("play")
 
-    app.live_view = cast(Any, SimpleNamespace(browser=Browser()))
+    async def stop_football() -> None:
+        return None
+
+    app.live_view = cast(Any, SimpleNamespace(browser=Browser(), stop_football=stop_football))
     app.play_channel = play_channel  # type: ignore[method-assign]
     return app, calls
 
