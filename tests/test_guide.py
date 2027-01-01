@@ -200,3 +200,24 @@ async def test_lookups_use_the_providers_guide_id(store: GuideStore) -> None:
     assert store.now_next(odd, at=T18 + 1800) == (None, None)
     got = store.window([odd, "Other"], T18, T18 + 3600, {odd: "DEMO-NEWS"})
     assert list(got) == [odd]
+
+
+async def test_window_of_gives_repeated_names_their_own_guide_by_stream_id(
+    store: GuideStore,
+) -> None:
+    await _loaded(store)
+    same = "Demo News"  # two provider channels share this name
+    got = store.window_of(
+        [(1, same, "demo-sport"), (2, same, None), (3, "Unknown", None)], T18, T18 + 4 * 3600
+    )
+    assert set(got) == {1, 2}  # the unknown channel is left out
+    assert {p.channel_id for p in got[1]} == {"demo-sport"}  # its own id won over the name
+    assert {p.channel_id for p in got[2]} != {"demo-sport"}  # the twin used the name
+
+
+async def test_window_of_same_id_twice_and_bad_input(store: GuideStore) -> None:
+    await _loaded(store)
+    got = store.window_of([(1, "a", "demo-news"), (2, "b", "demo-news")], T18, T18 + 3600)
+    assert [p.title for p in got[1]] == [p.title for p in got[2]]  # same guide, both rows
+    assert store.window_of([(1, "a", "demo-news")], T18 + 10, T18) == {}  # reversed window
+    assert store.window_of([], T18, T18 + 3600) == {}
