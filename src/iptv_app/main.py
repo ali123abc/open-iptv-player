@@ -71,6 +71,7 @@ class App:
 
     def __init__(self, page: ft.Page) -> None:
         self.page = page
+        self._clipboard: ft.Clipboard | None = None
         self.settings: Settings = load_settings()
         self.client: XtreamClient | None = None
         self.catalogue: Catalogue | None = None
@@ -560,9 +561,10 @@ class App:
     async def copy_details(self) -> None:
         """Put the version, system and recent warnings (redacted) on the clipboard."""
         try:
-            clipboard = ft.Clipboard()
-            self.page.services.append(clipboard)
-            await clipboard.set(report(list(RECENT_LOG.lines)))
+            if self._clipboard is None:
+                self._clipboard = ft.Clipboard()
+                self.page.services.append(self._clipboard)
+            await self._clipboard.set(report(list(RECENT_LOG.lines)))
             self.page.show_dialog(ft.SnackBar(ft.Text("Copied. You can paste it into a message.")))
         except Exception as exc:  # copying is a convenience, never a crash
             log.warning("Copy details failed: %s", type(exc).__name__)

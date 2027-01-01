@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 
-from iptv_core.diagnostics import MAX_LINE, RecentLog, report
+from iptv_core.diagnostics import MAX_LINE, RecentLog, report, scrub
 
 
 def _logger(handler: RecentLog) -> logging.Logger:
@@ -45,3 +45,20 @@ def test_a_failing_format_never_raises() -> None:
     log = _logger(handler)
     log.warning("%d", "not a number")  # bad format arguments
     assert not handler.lines
+
+
+def test_addresses_are_removed_not_just_passwords() -> None:
+    handler = RecentLog()
+    log = _logger(handler)
+    log.warning("open https://xtream.example.invalid:8080/live/demo_user/demo_pass/7.ts failed")
+    log.warning("Cannot connect to xtream.example.invalid:8080 or 10.1.2.3:8080")
+    log.warning("GET /live/demo_user/demo_pass/7.ts gave 404")
+    text = report(list(handler.lines))
+    for leaked in ("xtream.example.invalid", "7.ts", "10.1.2.3", "demo_user", "demo_pass"):
+        assert leaked not in text
+    assert "failed" in text and "404" in text  # the useful words stay
+
+
+def test_report_scrubs_raw_lines_it_is_given() -> None:
+    raw = "bad https://xtream.example.invalid/x?password=demo_pass"
+    assert "xtream.example.invalid" not in report([raw]) and "demo_pass" not in scrub(raw)

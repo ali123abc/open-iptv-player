@@ -8,13 +8,26 @@ from __future__ import annotations
 
 import logging
 import platform
+import re
 from collections import deque
 
 from iptv_core.redact import redact
 from iptv_core.version import __version__
 
+_ADDRESS = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://\S+")
+_HOST = re.compile(r"(?i)\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?\b(?:/\S*)?")
+_IPV4 = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b(?:/\S*)?")
+_STREAM_PATH = re.compile(r"(?i)/(?:live|movie|series|timeshift)/\S+")
 KEEP = 30
 MAX_LINE = 300
+
+
+def scrub(text: str) -> str:
+    """Remove credentials AND addresses: this text leaves the machine, so no host or stream id."""
+    text = redact(text)
+    for pattern in (_ADDRESS, _IPV4, _HOST, _STREAM_PATH):
+        text = pattern.sub("<address removed>", text)
+    return text
 
 
 class RecentLog(logging.Handler):
@@ -26,7 +39,7 @@ class RecentLog(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            text = redact(record.getMessage())  # no traceback: it can hold a stream address
+            text = scrub(record.getMessage())  # no traceback: it can hold a stream address
         except Exception:  # a broken log call must never break the app
             return
         self.lines.append(f"{record.levelname} {record.name}: {text[:MAX_LINE]}")
@@ -36,5 +49,5 @@ def report(lines: list[str] | None = None, version: str = __version__) -> str:
     """The text to copy: version, system and the recent warnings (redacted again)."""
     system = f"{platform.system()} {platform.release()} ({platform.machine()})"
     head = [f"Open IPTV Player {version}", f"System: {system}", "Recent warnings:"]
-    body = [redact(line) for line in (lines or [])] or ["(none)"]
+    body = [scrub(line) for line in (lines or [])] or ["(none)"]
     return "\n".join([*head, *body])
