@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 
 from iptv_core.epg import GuideError, Programme
-from iptv_core.guide import GuideStore
+from iptv_core.guide import GUIDE_TTL, GuideStore
 
 log = logging.getLogger(__name__)
 
@@ -73,10 +73,15 @@ class Guide:
         """Download the guide when it is old. Returns whether new data was stored."""
         if not self.url:
             return False
+        url = self.url
         try:
-            if not force and not await asyncio.to_thread(self.store.is_stale):
-                return False
-            await self.store.refresh(self.url)
+            if not force:
+                if await asyncio.to_thread(self.store.recently_failed, url):
+                    log.info("Guide not asked for again yet: it failed a short while ago")
+                    return False
+                if not await asyncio.to_thread(self.store.is_stale, GUIDE_TTL, url):
+                    return False
+            await self.store.refresh(url)
         except GuideError as exc:
             log.warning("Guide update failed: %s", exc)
             return False
@@ -89,12 +94,15 @@ class Guide:
         self, names: Iterable[str], epg_ids: Mapping[str, str] | None = None
     ) -> dict[str, NowNext]:
         """Now and next for each channel name; names without a guide entry are left out."""
-        if not self.url:
+        url = self.url
+        if not url:
             return {}
         wanted = list(dict.fromkeys(names))
 
         def run() -> dict[str, NowNext]:
             found: dict[str, NowNext] = {}
+            if not self.store.matches_source(url):  # another account's or address's guide
+                return found
             for name in wanted:
                 now, nxt = self.store.now_next(name, epg_id=(epg_ids or {}).get(name))
                 if now or nxt:
@@ -115,11 +123,41 @@ class Guide:
         epg_ids: Mapping[str, str] | None = None,
     ) -> dict[str, list[Programme]]:
         """Programmes in ``[start, end)`` per channel name; empty on any failure (rule 6)."""
-        if not self.url:
+        url = self.url
+        if not url:
             return {}
         wanted = list(dict.fromkeys(names))
+
+        def run() -> dict[str, list[Programme]]:
+            if not self.store.matches_source(url):
+                return {}
+            return self.store.window(wanted, start, end, epg_ids)
+
         try:
-            return await asyncio.to_thread(self.store.window, wanted, start, end, epg_ids)
+            return await asyncio.to_thread(run)
+        except Exception as exc:
+            log.warning("Guide window lookup failed: %s", type(exc).__name__)
+            return {}
+
+    async def window_of(
+        self,
+        channels: Iterable[tuple[int | str, str, str | None]],
+        start: float,
+        end: float,
+    ) -> dict[int | str, list[Programme]]:
+        """Like ``window`` but keyed by the caller's key (the stream id), one match per channel."""
+        url = self.url
+        if not url:
+            return {}
+        wanted = list(channels)
+
+        def run() -> dict[int | str, list[Programme]]:
+            if not self.store.matches_source(url):
+                return {}
+            return self.store.window_of(wanted, start, end)
+
+        try:
+            return await asyncio.to_thread(run)
         except Exception as exc:
             log.warning("Guide window lookup failed: %s", type(exc).__name__)
             return {}

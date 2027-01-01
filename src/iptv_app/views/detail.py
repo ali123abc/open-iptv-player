@@ -16,6 +16,8 @@ from iptv_core.progress import Progress, ProgressStore, episode_key, movie_key
 # (title, url), plus key=, start= and next_up= when they apply
 Play = Callable[..., Awaitable[None]]
 Back = Callable[[], Awaitable[None]]
+MARK_WATCHED = "Mark as watched"
+MARK_UNWATCHED = "Mark as unwatched"
 Download = Callable[[], Awaitable[None]]
 EpisodeDownload = Callable[[Episode], Awaitable[None]]
 EpisodesDownload = Callable[[list[Episode]], Awaitable[None]]
@@ -213,9 +215,13 @@ class MovieDetailView(_DetailView):
         self.on_download = on_download
         self.store = progress
         self.saved: Progress | None = None
+        self.watched = False
 
         async def play(_: ft.Event[ft.Button]) -> None:
             await self.play()
+
+        async def toggle_watched(_: ft.Event[ft.OutlinedButton]) -> None:
+            await self.toggle_watched()
 
         async def start_over(_: ft.Event[ft.Button]) -> None:
             await self.play(from_start=True)
@@ -226,6 +232,13 @@ class MovieDetailView(_DetailView):
         )
         self.start_over_button = ft.OutlinedButton(
             "Start over", icon=ft.Icons.REPLAY, on_click=start_over, visible=False, height=48
+        )
+        self.watched_button = ft.OutlinedButton(
+            MARK_WATCHED,
+            icon=ft.Icons.CHECK_CIRCLE_OUTLINE,
+            on_click=toggle_watched,
+            visible=progress is not None,
+            height=48,
         )
         self.download_button = ft.OutlinedButton(
             "Download",
@@ -245,15 +258,22 @@ class MovieDetailView(_DetailView):
 
     def _buttons(self) -> ft.Control:
         return ft.Row(
-            [self.play_button, self.start_over_button, self.download_button],
+            [self.play_button, self.start_over_button, self.watched_button, self.download_button],
             spacing=metrics().gap_small,
+            wrap=True,
         )
 
     async def refresh_progress(self) -> None:
         """Relabel Play as Resume when a saved position exists."""
         self.saved = None
+        key = movie_key(self.detail.movie.stream_id)
         if self.store is not None:
-            self.saved = await self.store.get(movie_key(self.detail.movie.stream_id))
+            self.saved = await self.store.get(key)
+            self.watched = await self.store.is_watched(key)
+        self.watched_button.content = MARK_UNWATCHED if self.watched else MARK_WATCHED
+        self.watched_button.icon = (
+            ft.Icons.CHECK_CIRCLE if self.watched else ft.Icons.CHECK_CIRCLE_OUTLINE
+        )
         if self.saved is not None:
             self.play_button.content = f"Resume from {format_clock(self.saved.position)}"
         else:
@@ -262,6 +282,18 @@ class MovieDetailView(_DetailView):
         with contextlib.suppress(RuntimeError):  # not on screen
             self.play_button.update()
             self.start_over_button.update()
+            self.watched_button.update()
+
+    async def toggle_watched(self) -> None:
+        """Tick the film as watched (off Continue watching), or clear it as if never played."""
+        if self.store is None:
+            return
+        key = movie_key(self.detail.movie.stream_id)
+        if self.watched:
+            await self.store.mark_unwatched(key)
+        else:
+            await self.store.mark_watched(key)
+        await self.refresh_progress()
 
     async def resume(self) -> None:
         """Play from the saved position (from the start if none is saved)."""
@@ -317,6 +349,7 @@ class SeriesDetailView(_DetailView):
         )
         self.store = progress
         self.saved: dict[str, Progress] = {}
+        self.watched: set[str] = set()
         self.seasons = ft.Dropdown(
             label="Season",
             width=220,
@@ -349,8 +382,20 @@ class SeriesDetailView(_DetailView):
             return
         keys = {episode_key(e.id) for e in self.detail.episodes}
         self.saved = {p.key: p for p in await self.store.recent(limit=400) if p.key in keys}
+        self.watched = await self.store.watched_among(sorted(keys))
         self._show_episodes()
         self._redraw()
+
+    async def toggle_watched(self, episode: Episode) -> None:
+        """Tick one episode as watched, or clear it as if never played."""
+        if self.store is None:
+            return
+        key = episode_key(episode.id)
+        if key in self.watched:
+            await self.store.mark_unwatched(key)
+        else:
+            await self.store.mark_watched(key)
+        await self.refresh_progress()
 
     async def resume(self) -> None:
         """Play the episode that was watched last, from where it stopped."""
@@ -407,10 +452,23 @@ class SeriesDetailView(_DetailView):
                 e.control.disabled = True
                 e.control.update()
 
+        is_watched = key in self.watched
+
+        async def toggle(_: ft.Event[ft.IconButton]) -> None:
+            await self.toggle_watched(episode)
+
         buttons: list[ft.Control] = []
         if saved is not None:
             buttons.append(
                 ft.IconButton(ft.Icons.REPLAY, tooltip="Start over", on_click=start_over)
+            )
+        if self.store is not None:
+            buttons.append(
+                ft.IconButton(
+                    ft.Icons.REMOVE_DONE if is_watched else ft.Icons.DONE,
+                    tooltip=MARK_UNWATCHED if is_watched else MARK_WATCHED,
+                    on_click=toggle,
+                )
             )
         if self.on_download is not None:
             buttons.append(ft.IconButton(ft.Icons.DOWNLOAD, tooltip="Download", on_click=download))
@@ -419,7 +477,11 @@ class SeriesDetailView(_DetailView):
             resume = f"Resume from {format_clock(saved.position)}"
             length = f"{resume} · {length}" if length else resume
         return ft.ListTile(
-            leading=ft.Icon(ft.Icons.PLAY_CIRCLE_OUTLINE),
+            leading=(
+                ft.Icon(ft.Icons.CHECK_CIRCLE, color=ft.Colors.PRIMARY, tooltip="Watched")
+                if is_watched
+                else ft.Icon(ft.Icons.PLAY_CIRCLE_OUTLINE)
+            ),
             title=ft.Text(
                 d.episode_label(episode),
                 theme_style=ft.TextThemeStyle.TITLE_MEDIUM,

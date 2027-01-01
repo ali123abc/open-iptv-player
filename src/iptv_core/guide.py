@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
+import secrets
 import sqlite3
 import tempfile
 import threading
@@ -18,6 +20,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import timedelta
 from pathlib import Path
 from typing import IO, Any
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 from platformdirs import user_data_path
@@ -31,6 +34,7 @@ KEEP_PAST = timedelta(hours=2)
 KEEP_AHEAD = timedelta(days=2)
 MAX_DOWNLOAD = 400 * 1024 * 1024  # bytes; a guide this big is not one we want
 DOWNLOAD_DEADLINE = 300.0  # seconds in all, however slowly the provider sends
+FAILURE_BACKOFF = timedelta(hours=6)  # a source that failed is not asked again for this long
 
 _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS channels (id TEXT PRIMARY KEY, names TEXT NOT NULL);"
@@ -59,6 +63,19 @@ async def _download(client: httpx.AsyncClient, url: str, tmp: IO[bytes]) -> None
                     raise GuideError("Guide download is too large")
         if tmp.tell():
             break
+
+
+def _source_key(url: str) -> str:
+    """The parts of a guide address that tell sources apart, without any password.
+
+    Scheme, host, port, path and the account's user name. Every other query value (the
+    password, tokens) is left out, so what is kept in the guide file can't be used to
+    guess a secret, and a changed password does not count as a new source.
+    """
+    parts = urlsplit(url)
+    user = parse_qs(parts.query).get("username", [""])[0]
+    host = f"{(parts.hostname or '').lower()}:{parts.port or ''}"
+    return f"{parts.scheme.lower()}://{host}{parts.path}|{user}"
 
 
 @contextlib.contextmanager
@@ -92,27 +109,75 @@ class GuideStore:
 
     # ---- Refresh ----------------------------------------------------------------------
 
-    def is_stale(self, ttl: timedelta = GUIDE_TTL) -> bool:
-        """True when the guide is missing or older than ``ttl``.
+    def is_stale(self, ttl: timedelta = GUIDE_TTL, url: str | None = None) -> bool:
+        """True when the guide is missing, older than ``ttl``, or came from another source.
 
-        The URL is not stored (it can hold a password), so after the user changes the
-        guide source the caller simply refreshes.
+        The URL is not stored (it can hold a password): only a salted fingerprint of it,
+        so a different address or account is told apart from the one that was downloaded.
         """
         rows = self._run("SELECT value FROM state WHERE key = 'synced_at'", ())
-        return not rows or self._clock() - float(rows[0][0]) >= ttl.total_seconds()
+        if not rows or self._clock() - float(rows[0][0]) >= ttl.total_seconds():
+            return True
+        return url is not None and not self.matches_source(url)
+
+    def matches_source(self, url: str) -> bool:
+        """False when the stored guide is known to come from a different address.
+
+        A guide stored before sources were recorded is given the benefit of the doubt.
+        """
+        stored = self._state("source")
+        return stored is None or stored == self._fingerprint(url)
+
+    def recently_failed(self, url: str, backoff: timedelta = FAILURE_BACKOFF) -> bool:
+        """True when this same source failed within ``backoff`` (so launches don't retry)."""
+        failed_at, failed_source = self._state("failed_at"), self._state("failed_source")
+        if failed_at is None or failed_source != self._fingerprint(url):
+            return False
+        return self._clock() - float(failed_at) < backoff.total_seconds()
+
+    def _state(self, key: str) -> str | None:
+        rows = self._run("SELECT value FROM state WHERE key = ?", (key,))
+        return str(rows[0][0]) if rows else None
+
+    def _fingerprint(self, url: str) -> str:
+        salt = self._state("salt")
+        if salt is None:
+            salt = secrets.token_hex(16)
+            with self._lock:
+                self._db.execute("INSERT OR IGNORE INTO state VALUES ('salt', ?)", (salt,))
+            salt = self._state("salt") or salt
+        return hashlib.sha256(f"{salt}|{_source_key(url)}".encode()).hexdigest()[:24]
+
+    def _note_failure(self, url: str) -> None:
+        try:
+            fingerprint = self._fingerprint(url)
+            with self._lock:
+                self._db.executemany(
+                    "INSERT OR REPLACE INTO state VALUES (?, ?)",
+                    [("failed_at", str(self._clock())), ("failed_source", fingerprint)],
+                )
+        except sqlite3.Error:
+            pass  # remembering a failure is a courtesy; never fail because of it
 
     async def refresh(self, url: str, http: httpx.AsyncClient | None = None) -> None:
         """Download ``url`` and replace the stored guide. Raises ``GuideError`` only.
 
         An empty body is retried once, as Xtream load balancers sometimes send one.
         """
+        try:
+            await self._refresh(url, http)
+        except GuideError:
+            await asyncio.to_thread(self._note_failure, url)
+            raise
+
+    async def _refresh(self, url: str, http: httpx.AsyncClient | None) -> None:
         client = http or httpx.AsyncClient(timeout=60)
         try:
             with _spool() as tmp:
                 async with asyncio.timeout(DOWNLOAD_DEADLINE):
                     await _download(client, url, tmp)
                 tmp.seek(0)
-                await asyncio.to_thread(self._store, tmp)
+                await asyncio.to_thread(self._store_from, tmp, url)
         except TimeoutError:
             raise GuideError("Guide download took too long") from None
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
@@ -125,7 +190,10 @@ class GuideStore:
             if http is None:
                 await client.aclose()
 
-    def _store(self, source: IO[bytes]) -> None:
+    def _store_from(self, source: IO[bytes], url: str) -> None:
+        self._store(source, self._fingerprint(url))  # off the event loop: it takes the lock
+
+    def _store(self, source: IO[bytes], fingerprint: str) -> None:
         now = self._clock()
         low, high = now - KEEP_PAST.total_seconds(), now + KEEP_AHEAD.total_seconds()
         channels: list[tuple[str, str]] = []
@@ -147,8 +215,9 @@ class GuideStore:
                 db.executemany("INSERT INTO programmes VALUES (?, ?, ?, ?, ?)", programmes)
                 db.executemany(
                     "INSERT OR REPLACE INTO state VALUES (?, ?)",
-                    [("synced_at", str(now))],
+                    [("synced_at", str(now)), ("source", fingerprint)],
                 )
+                db.execute("DELETE FROM state WHERE key IN ('failed_at', 'failed_source')")
                 db.execute("COMMIT")
             except BaseException:
                 db.execute("ROLLBACK")
@@ -193,17 +262,33 @@ class GuideStore:
 
         Names with no guide entry, or no programme in the window, are left out. Never
         raises: a database problem gives an empty result (rule 6). ``epg_ids`` maps a channel
-        name to the guide id the provider gives it, which is tried before the name.
+        name to the guide id the provider gives it, which is tried before the name. Repeated
+        names share one answer: use ``window_of`` when each channel needs its own.
+        """
+        entries = [(n, n, (epg_ids or {}).get(n)) for n in dict.fromkeys(channel_names)]
+        return {str(k): v for k, v in self.window_of(entries, start, end).items()}
+
+    def window_of(
+        self,
+        channels: Iterable[tuple[int | str, str, str | None]],
+        start: float,
+        end: float,
+    ) -> dict[int | str, list[Programme]]:
+        """Programmes overlapping ``[start, end)`` per channel, keyed by the caller's key.
+
+        Each entry is ``(key, name, epg_id)``; the key is normally the stream id, so two
+        channels with the same name are matched one by one. The guide id wins, then the name.
+        Channels with no guide entry or no programme in the window are left out. Never raises.
         """
         if end <= start:
             return {}
         try:
-            by_id: dict[str, list[str]] = {}
-            for name in dict.fromkeys(channel_names):
-                channel_id = self._match(name, (epg_ids or {}).get(name))
+            by_id: dict[str, list[int | str]] = {}
+            for key, name, epg_id in channels:
+                channel_id = self._match(name, epg_id)
                 if channel_id is not None:
-                    by_id.setdefault(channel_id, []).append(name)
-            found: dict[str, list[Programme]] = {}
+                    by_id.setdefault(channel_id, []).append(key)
+            found: dict[int | str, list[Programme]] = {}
             ids = list(by_id)
             for i in range(0, len(ids), 500):  # stay under SQLite's variable limit
                 chunk = ids[i : i + 500]
@@ -215,8 +300,8 @@ class GuideStore:
                 )
                 rows = self._run(sql, (*chunk, start, end))
                 for row in rows:
-                    for name in by_id[row[0]]:
-                        found.setdefault(name, []).append(Programme(*row))
+                    for key in by_id[row[0]]:
+                        found.setdefault(key, []).append(Programme(*row))
             return found
         except sqlite3.Error:
             return {}

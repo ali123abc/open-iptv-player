@@ -34,6 +34,9 @@ _SCHEMA = (
     # An episode id says nothing about its series, so the player records the link.
     "CREATE TABLE IF NOT EXISTS progress_series (key TEXT PRIMARY KEY,"
     " series_id INTEGER NOT NULL);"
+    # Finished or marked by hand. Kept apart from progress so a tick survives having no
+    # resume point; starting it again (past 30 s) takes the tick off.
+    "CREATE TABLE IF NOT EXISTS watched (key TEXT PRIMARY KEY, marked_at REAL NOT NULL);"
 )
 
 
@@ -106,7 +109,7 @@ class ProgressStore:
         if position < MIN_POSITION_SECS:
             return
         if duration > 0 and position / duration > FINISHED_RATIO:
-            await self.clear(key)
+            await self.mark_watched(key)
             return
         now = self._clock()
 
@@ -119,6 +122,7 @@ class ProgressStore:
                     " updated_at = excluded.updated_at",
                     (key, position, max(duration, 0.0), now),
                 )
+                self._db.execute("DELETE FROM watched WHERE key = ?", (key,))  # started again
                 self._db.execute(
                     "DELETE FROM progress WHERE key NOT IN"
                     " (SELECT key FROM progress ORDER BY updated_at DESC LIMIT ?)",
@@ -163,6 +167,53 @@ class ProgressStore:
 
         wanted = set(keys)
         return dict(await asyncio.to_thread(run))
+
+    async def mark_watched(self, key: str) -> None:
+        """Tick ``key`` as watched and take it off Continue Watching."""
+        now = self._clock()
+
+        def run() -> None:
+            with self._lock, self._db:
+                self._db.execute("DELETE FROM progress WHERE key = ?", (key,))
+                self._db.execute("DELETE FROM progress_series WHERE key = ?", (key,))
+                self._db.execute(
+                    "INSERT INTO watched (key, marked_at) VALUES (?, ?)"
+                    " ON CONFLICT(key) DO UPDATE SET marked_at = excluded.marked_at",
+                    (key, now),
+                )
+
+        await asyncio.to_thread(run)
+
+    async def mark_unwatched(self, key: str) -> None:
+        """Remove the tick and any resume point, so ``key`` is as if never played."""
+
+        def run() -> None:
+            with self._lock, self._db:
+                self._db.execute("DELETE FROM watched WHERE key = ?", (key,))
+                self._db.execute("DELETE FROM progress WHERE key = ?", (key,))
+                self._db.execute("DELETE FROM progress_series WHERE key = ?", (key,))
+
+        await asyncio.to_thread(run)
+
+    async def is_watched(self, key: str) -> bool:
+        return key in await self.watched_among([key])
+
+    async def watched_among(self, keys: list[str]) -> set[str]:
+        """Which of ``keys`` carry a watched tick."""
+        if not keys:
+            return set()
+
+        def run() -> set[str]:
+            found: set[str] = set()
+            with self._lock:
+                for i in range(0, len(keys), 500):  # stays under SQLite's variable limit
+                    chunk = keys[i : i + 500]
+                    marks = ",".join("?" * len(chunk))  # placeholders only; values are bound
+                    sql = f"SELECT key FROM watched WHERE key IN ({marks})"  # noqa: S608
+                    found.update(r[0] for r in self._db.execute(sql, chunk).fetchall())
+            return found
+
+        return await asyncio.to_thread(run)
 
     async def clear(self, key: str) -> None:
         def run() -> None:
