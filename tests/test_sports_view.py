@@ -82,7 +82,7 @@ def test_filters_by_day_and_competition() -> None:
     a, b, c = fx(1, "A"), fx(2, "B", "FA Cup"), fx(40, "C")
     days, comps = choices([a, b, c], NOW)
     assert days[0] == "Today" and len(days) == 2
-    assert comps == ["FA Cup", "Premier League"]
+    assert comps == ["Premier League", "FA Cup"]  # the usual order, not alphabetical
     assert select([a, b, c], NOW, "Today", ALL) == [a, b]
     assert select([a, b, c], NOW, "Today", "FA Cup") == [b]
 

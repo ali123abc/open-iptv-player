@@ -18,7 +18,7 @@ import flet as ft
 from iptv_app.guide_service import Guide, clock_time
 from iptv_app.sports_service import SportsResult, SportsService
 from iptv_app.theme import metrics
-from iptv_core.fixtures import Fixture, Highlight, TeamChannel
+from iptv_core.fixtures import COMPETITIONS, Fixture, Highlight, TeamChannel
 from iptv_core.models import LiveChannel
 
 ALL = "All football"
@@ -65,9 +65,10 @@ def day_label(at: float, now: float) -> str:
 
 
 def choices(fixtures: list[Fixture], now: float) -> tuple[list[str], list[str]]:
-    """Day names and competition names present in ``fixtures``, in order."""
+    """Day names, and recognised competitions with something on, in the usual order."""
     days = list(dict.fromkeys(day_label(f.start if f.start > now else now, now) for f in fixtures))
-    comps = sorted({f.competition for f in fixtures})
+    present = {f.competition for f in fixtures}
+    comps = [name for name, _ in COMPETITIONS if name in present]
     return days, comps
 
 
@@ -83,9 +84,10 @@ def select(fixtures: list[Fixture], now: float, day: str, comp: str) -> list[Fix
 def hero_of(fixtures: list[Fixture], now: float) -> Fixture | None:
     """A match on air if there is one (the one furthest on), otherwise the next to start."""
     live = [f for f in fixtures if f.on_air(now)]
-    if live:
-        return max(live, key=lambda f: f.progress(now))
-    return next((f for f in fixtures if f.start > now), None)
+    if live:  # one with both teams named first
+        return max(live, key=lambda f: (bool(f.home and f.away), f.progress(now)))
+    upcoming = [f for f in fixtures if f.start > now]
+    return next((f for f in upcoming if f.home and f.away), upcoming[0] if upcoming else None)
 
 
 class SportsView(ft.Container):
@@ -128,6 +130,7 @@ class SportsView(ft.Container):
         self.banner = ft.Container(height=BANNER_HEIGHT, expand=2)
         self.upcoming = ft.Container(expand=1, height=BANNER_HEIGHT)
         self.competitions = ft.Row(wrap=True, spacing=metrics().gap_small)
+        self.competitions_box = self._section("Top competitions", self.competitions)
         self.teams = ft.Row(spacing=metrics().gap, scroll=ft.ScrollMode.AUTO)
         self.teams_box = ft.Column(visible=False, spacing=metrics().gap_small)
         self.highlights = ft.Row(spacing=metrics().gap, scroll=ft.ScrollMode.AUTO)
@@ -149,7 +152,7 @@ class SportsView(ft.Container):
                         spacing=metrics().gap,
                         vertical_alignment=ft.CrossAxisAlignment.START,
                     ),
-                    self._section("Top competitions", self.competitions),
+                    self.competitions_box,
                     self.teams_box,
                     self.highlights_box,
                     self.days,
@@ -269,6 +272,7 @@ class SportsView(ft.Container):
         self.upcoming.content = self._upcoming_panel(res.fixtures, now) if res.fixtures else None
         days, comps = choices(res.fixtures, now)
         self.competitions.controls = [self._competition(n, n == self.comp) for n in [ALL, *comps]]
+        self.competitions_box.visible = bool(comps)
         self.days.controls = self._chips(days, self.day, self._pick_day) if res.fixtures else []
         self.teams.controls = [self._team(t, now) for t in res.teams]
         self.teams_box.visible = bool(res.teams)
@@ -315,12 +319,20 @@ class SportsView(ft.Container):
             ft.Column(
                 [
                     ft.Icon(ft.Icons.SPORTS_SOCCER, color=ft.Colors.PRIMARY if on else None),
-                    ft.Text(name, text_align=ft.TextAlign.CENTER),
+                    ft.Text(
+                        name,
+                        text_align=ft.TextAlign.CENTER,
+                        max_lines=1,
+                        overflow=ft.TextOverflow.ELLIPSIS,
+                    ),
                 ],
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                alignment=ft.MainAxisAlignment.CENTER,
                 spacing=metrics().gap_tiny,
             ),
-            width=150,
+            width=160,
+            height=72,
+            alignment=ft.Alignment.CENTER,
             padding=metrics().gap_small,
             bgcolor=ft.Colors.PRIMARY_CONTAINER if on else ft.Colors.SURFACE_CONTAINER,
             border=ft.Border.all(1, ft.Colors.PRIMARY if on else ft.Colors.OUTLINE_VARIANT),
@@ -413,10 +425,16 @@ class SportsView(ft.Container):
                     fixture.competition if fixture.home else fixture.title,
                     theme_style=ft.TextThemeStyle.HEADLINE_LARGE,
                 ),
-                ft.Text(
-                    fixture.label,
-                    theme_style=ft.TextThemeStyle.TITLE_LARGE,
-                    color=ft.Colors.ON_SURFACE_VARIANT,
+                *(
+                    [
+                        ft.Text(
+                            fixture.label,
+                            theme_style=ft.TextThemeStyle.TITLE_LARGE,
+                            color=ft.Colors.ON_SURFACE_VARIANT,
+                        )
+                    ]
+                    if fixture.home and fixture.away
+                    else []
                 ),
                 teams,
                 bar if live else ft.Text(f"Kick-off {clock_time(fixture.start)}"),

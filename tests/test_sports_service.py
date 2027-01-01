@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
@@ -21,19 +21,19 @@ OTHER = LiveChannel(stream_id=2, name="Demo Film", category_id="1")
 
 
 class FakeGuide:
-    def __init__(self, listings: dict[str, list[Programme]] | None = None, fail: bool = False):
+    def __init__(self, listings: dict[int, list[Programme]] | None = None, fail: bool = False):
         self.enabled = True
         self.listings = listings or {}
         self.fail = fail
-        self.calls: list[tuple[list[str], float, float, Mapping[str, str] | None]] = []
+        self.calls: list[tuple[list[tuple[int | str, str, str | None]], float, float]] = []
 
-    async def window(
-        self, names: Any, start: float, end: float, ids: Mapping[str, str] | None = None
-    ) -> dict[str, list[Programme]]:
-        self.calls.append((list(names), start, end, ids))
+    async def window_of(
+        self, entries: Any, start: float, end: float
+    ) -> dict[int | str, list[Programme]]:
+        self.calls.append((list(entries), start, end))
         if self.fail:
             raise RuntimeError("boom")
-        return self.listings
+        return dict(self.listings)
 
 
 MATCH = Programme("x", NOW + 3600, NOW + 10800, "Premier League: Northgate v Seaview")
@@ -76,7 +76,7 @@ async def test_a_failing_guide_gives_an_empty_page_and_is_retried(cat: Catalogue
 
 async def test_result_is_reused_for_a_minute_and_forget_clears_it(cat: Catalogue) -> None:
     await fill(cat, [CH, OTHER])
-    guide = FakeGuide({CH.name: [MATCH]})
+    guide = FakeGuide({CH.stream_id: [MATCH]})
     clock = [NOW]
     service = make(cat, guide, clock)
     first = await service.load()
@@ -92,12 +92,14 @@ async def test_result_is_reused_for_a_minute_and_forget_clears_it(cat: Catalogue
 async def test_asks_for_two_days_with_guide_ids_and_builds_fixtures(cat: Catalogue) -> None:
     await fill(cat, [CH, OTHER])
     recap = Programme("x", NOW + 7200, NOW + 9000, "Premier League Highlights")
-    guide = FakeGuide({CH.name: [MATCH, recap]})
+    guide = FakeGuide({CH.stream_id: [MATCH, recap]})
     result = await make(cat, guide, [NOW]).load()
-    names, start, end, ids = guide.calls[0]
-    assert sorted(names) == sorted([CH.name, OTHER.name])
+    entries, start, end = guide.calls[0]
+    assert sorted(entries, key=str) == [
+        (1, "Demo Sport 1", "sport1.demo"),
+        (2, "Demo Film", None),
+    ]  # every channel is asked for by its own id, with its guide id if it has one
     assert (start, end) == (NOW, NOW + 2 * 86400)
-    assert ids == {CH.name: "sport1.demo"}  # channels without a guide id are left out
     assert [f.label for f in result.fixtures] == ["Northgate v Seaview"]
     assert [h.title for h in result.highlights] == ["Premier League Highlights"]
 

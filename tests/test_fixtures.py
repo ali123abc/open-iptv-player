@@ -35,11 +35,11 @@ def test_reads_teams_and_competition() -> None:
 def test_merges_one_match_across_channels_and_sorts() -> None:
     found = upcoming(
         {
-            A.name: [
+            A.stream_id: [
                 prog("Premier League: Northgate v Seaview", 2),
                 prog("FA Cup: Dunmore v Ashby", 1),
             ],
-            B.name: [prog("Northgate v Seaview", 2.05, desc="Premier League football")],
+            B.stream_id: [prog("Northgate v Seaview", 2.05, desc="Premier League football")],
         },
         [A, B],
         NOW,
@@ -53,13 +53,13 @@ def test_merges_one_match_across_channels_and_sorts() -> None:
 def test_skips_replays_non_football_and_the_past_or_far_future() -> None:
     found = upcoming(
         {
-            A.name: [
+            A.stream_id: [
                 prog("Premier League Highlights", 1),
                 prog("Premier League: Old v Game", -5, 2),
                 prog("Premier League: Far v Away", 40),
                 prog("Premier League: Lowtown v Nowhere", -1, 2),
             ],
-            C.name: [prog("Evening News", 1)],
+            C.stream_id: [prog("Evening News", 1)],
         },
         [A, C],
         NOW,
@@ -72,8 +72,8 @@ def test_skips_replays_non_football_and_the_past_or_far_future() -> None:
 def test_same_teams_at_different_times_stay_apart() -> None:
     found = upcoming(
         {
-            A.name: [prog("FA Cup: Dunmore v Ashby", 1)],
-            B.name: [prog("FA Cup: Dunmore v Ashby", 10)],
+            A.stream_id: [prog("FA Cup: Dunmore v Ashby", 1)],
+            B.stream_id: [prog("FA Cup: Dunmore v Ashby", 10)],
         },
         [A, B],
         NOW,
@@ -83,7 +83,7 @@ def test_same_teams_at_different_times_stay_apart() -> None:
 
 
 def test_unknown_channels_are_ignored() -> None:
-    assert upcoming({"Nope": [prog("FA Cup: Dunmore v Ashby", 1)]}, [A], NOW, NOW + 24 * H) == []
+    assert upcoming({99: [prog("FA Cup: Dunmore v Ashby", 1)]}, [A], NOW, NOW + 24 * H) == []
 
 
 def test_highlights_are_football_recaps_one_per_title() -> None:
@@ -91,13 +91,13 @@ def test_highlights_are_football_recaps_one_per_title() -> None:
 
     found = highlights(
         {
-            A.name: [
+            A.stream_id: [
                 prog("Premier League Highlights", 1),
                 prog("Premier League Highlights", 3),
                 prog("Gardening Highlights", 1),
                 prog("Premier League: Northgate v Seaview", 1),
             ],
-            B.name: [prog("Match of the Day", 2, desc="Premier League football")],
+            B.stream_id: [prog("Match of the Day", 2, desc="Premier League football")],
         },
         [A, B],
         NOW,
@@ -114,7 +114,7 @@ def test_odd_titles_and_zero_length_slots() -> None:
     assert read_title(f"Premier League: {long} v Seaview")[:2] == (None, None)
     assert read_title("Premier League: Northgate x Seaview")[:2] == ("Northgate", "Seaview")
     assert read_title("Premier League: Northgate \u2013 Seaview")[:2] == ("Northgate", "Seaview")
-    found = upcoming({A.name: [prog("Premier League: A v B", 1, 0)]}, [A], NOW, NOW + H * 5)
+    found = upcoming({A.stream_id: [prog("Premier League: A v B", 1, 0)]}, [A], NOW, NOW + H * 5)
     assert found[0].progress(NOW + 2 * H) == 0.0
 
 
@@ -126,7 +126,7 @@ def test_team_channels_find_club_channels_and_their_next_match() -> None:
     other = LiveChannel(stream_id=10, name="Demo Film", category_id="2")
     fixtures = upcoming(
         {
-            A.name: [
+            A.stream_id: [
                 prog("Premier League: Aston Villa v Seaview", 30),
                 prog("Premier League: Northgate v Aston Villa", 3),
             ]
@@ -139,3 +139,32 @@ def test_team_channels_find_club_channels_and_their_next_match() -> None:
     assert [(t.team, t.channel.stream_id) for t in found] == [("Aston Villa", 9)]
     assert found[0].next_match is not None and found[0].next_match.start == NOW + 3 * H
     assert team_channels([villa], fixtures, NOW + 100 * H) == []
+
+
+def test_other_sports_and_vague_titles_are_not_football() -> None:
+    """What Ali's Mac showed: golf, radio, numbered channels and classics were let in."""
+    found = upcoming(
+        {
+            A.stream_id: [
+                prog("Abu Dhabi Championship: Giorno 4", -1),
+                prog("PGA Championship: Day 1", -1),
+                prog("Premiere 2", -1, desc="Football from the Bundesliga"),
+                prog("Bayern M. - Inter 2010 \u2014 2010, Finale", -1, desc="Champions League"),
+                prog("90 in 60 \u2014 UEFA Champions League", 1),
+                prog("BBC Radio Suffolk Sport", 1, desc="Football commentary"),
+                prog("All Elite Wrestling", 1, desc="football fans"),
+                prog("Northgate v Seaview", 1, desc="Live Premier League football"),
+            ]
+        },
+        [A],
+        NOW,
+        NOW + 24 * H,
+    )
+    assert [f.label for f in found] == ["Northgate v Seaview"]
+    assert found[0].competition == "Premier League"
+
+
+def test_competition_is_a_recognised_name_or_football() -> None:
+    assert read_title("EFL Championship: A v B")[2] == "EFL Championship"
+    assert read_title("Sky Bet Championship: A v B")[2] == "EFL Championship"
+    assert read_title("Some Show: A v B", "soccer")[2] == "Football"
