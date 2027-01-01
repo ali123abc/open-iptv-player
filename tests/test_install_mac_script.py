@@ -19,7 +19,8 @@ SCRIPT = Path(__file__).parent.parent / "scripts" / "install-mac.sh"
 APP = "Open IPTV Player.app"
 
 pytestmark = pytest.mark.skipif(
-    shutil.which("bash") is None or shutil.which("curl") is None, reason="needs bash and curl"
+    any(shutil.which(tool) is None for tool in ("bash", "curl", "unzip")),
+    reason="needs bash, curl and unzip (the Mac script only runs on a Mac)",
 )
 
 
