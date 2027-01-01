@@ -171,13 +171,18 @@ class App:
         assert self.catalogue is not None and self.client is not None
         view = LiveView(
             LiveBrowser(
-                self.catalogue, self.client, favourites=self.favourites, recents=self.recents
+                self.catalogue,
+                self.client,
+                favourites=self.favourites,
+                recents=self.recents,
+                hidden=self._hidden("live"),
             ),
             on_play=self.play_channel,
             on_category_opened=self.category_remembered("live"),
             on_sign_out=self.sign_out,
             start_category=self.settings.last_category.get("live"),
             on_guide_source=self.set_guide_source,
+            on_categories_hidden=self.save_settings_now,
         )
         self.live_view = view
         search = SearchView(
@@ -199,6 +204,8 @@ class App:
             self.settings.audio_language,
             self.settings.subtitle_language,
             self.set_languages,
+            self.settings.hidden_categories,
+            self.show_category,
         )
         guide_view = GuideView(
             GuideGrid(self.guide),
@@ -341,6 +348,7 @@ class App:
             favourites=self.favourites,
             recents=self.recents,
             progress=self.progress,
+            hidden=self._hidden(kind),
         )
         return VodView(
             browser,
@@ -348,7 +356,22 @@ class App:
             on_category_opened=self.category_remembered(kind),
             start_category=self.settings.last_category.get(kind),
             on_resume=self.resume_title,
+            on_categories_hidden=self.save_settings_now,
         )
+
+    def _hidden(self, kind: VodKind | Literal["live"]) -> dict[str, str]:
+        """The saved hidden categories of one kind, shared so a change shows at once."""
+        return self.settings.hidden_categories.setdefault(kind, {})
+
+    async def save_settings_now(self) -> None:
+        await asyncio.to_thread(save_settings, self.settings)
+
+    async def show_category(self, kind: str, category_id: str) -> None:
+        """Bring a hidden category back (from Settings)."""
+        for saved_kind, hidden in self.settings.hidden_categories.items():
+            if saved_kind == kind:
+                hidden.pop(category_id, None)
+        await self.save_settings_now()
 
     async def _section_changed(self, e: ft.Event[ft.NavigationRail]) -> None:
         index = e.control.selected_index or 0
@@ -357,6 +380,11 @@ class App:
         self.section.update()
         if isinstance(view, LiveView | VodView | DownloadsView):
             await view.start()
+        if isinstance(view, LiveView | VodView):
+            await view.refresh_categories()  # hidden or restored since it was last shown
+        elif isinstance(view, SettingsView):
+            view.show_hidden()
+            view.hidden_list.update()
         elif isinstance(view, GuideView):
             await view.open()
 

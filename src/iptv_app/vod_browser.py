@@ -40,6 +40,8 @@ class VodBrowser:
     language: CatalogueFilter = field(default_factory=CatalogueFilter)
     categories: list[Category] = field(default_factory=list)
     hidden_categories: int = 0
+    hidden: dict[str, str] = field(default_factory=dict)
+    """Categories the user hid (id to name). Shared with the saved settings."""
     category_id: str | None = None
     items: list[Movie | Series] = field(default_factory=list)
     has_more: bool = False
@@ -68,7 +70,13 @@ class VodBrowser:
             own.append(Category(category_id=FAVOURITES, category_name="Favourites"))
         if self.recents is not None:
             own.append(Category(category_id=RECENT, category_name="Recently watched"))
-        return [*own, *self.categories]
+        return [*own, *(c for c in self.categories if c.category_id not in self.hidden)]
+
+    def hide(self, category_id: str) -> None:
+        """Hide a provider category from the list. Search still looks inside it."""
+        for c in self.categories:
+            if c.category_id == category_id:
+                self.hidden[category_id] = c.category_name
 
     async def record_watched(self, item: Movie | Series, note: str | None = None) -> None:
         """Remember a played title; Recently watched shows it next time it opens."""
