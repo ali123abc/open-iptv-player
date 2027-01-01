@@ -19,6 +19,7 @@ from iptv_app.player_keys import (
     VOLUME_STEP,
     Action,
     action_for_key,
+    shortcut_help,
     skip_target,
     volume_after,
 )
@@ -220,9 +221,36 @@ class PlayerView(ft.Container):
             bgcolor=ft.Colors.SURFACE_CONTAINER,
             border_radius=metrics().radius,
         )
+        self.help_card = ft.Container(
+            ft.Column(
+                [
+                    ft.Text("Keyboard shortcuts", theme_style=ft.TextThemeStyle.TITLE_MEDIUM),
+                    *[
+                        ft.Row(
+                            [
+                                ft.Text(keys, weight=ft.FontWeight.BOLD, width=130),
+                                ft.Text(what),
+                            ]
+                        )
+                        for keys, what in shortcut_help(live)
+                    ],
+                    ft.Text(
+                        "Press any key to close.",
+                        color=ft.Colors.ON_SURFACE_VARIANT,
+                        theme_style=ft.TextThemeStyle.BODY_SMALL,
+                    ),
+                ],
+                spacing=metrics().gap_small,
+                tight=True,
+            ),
+            visible=False,
+            padding=metrics().gap_large,
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
+            border_radius=metrics().radius,
+        )
         super().__init__(
             content=ft.Stack(
-                [self.video, self.error_card, self.autoplay_card],
+                [self.video, self.error_card, self.autoplay_card, self.help_card],
                 alignment=ft.Alignment.CENTER,
                 expand=True,
             ),
@@ -305,6 +333,9 @@ class PlayerView(ft.Container):
         self, key: str, ctrl: bool = False, alt: bool = False, meta: bool = False
     ) -> bool:
         """Run the action for a key press; False if the key means nothing here."""
+        if self.help_card.visible:  # any key closes the list
+            self._set_help(False)
+            return True
         action = action_for_key(key, self.live, ctrl, alt, meta)
         if action is None:
             return False
@@ -325,6 +356,8 @@ class PlayerView(ft.Container):
                 self.video.fullscreen = not self.video.fullscreen
             elif action is Action.EXIT_FULLSCREEN:
                 self.video.fullscreen = False
+            elif action is Action.HELP:
+                self._set_help(not self.help_card.visible)
             elif action is Action.MUTE:
                 self._toggle_mute()
             elif action is Action.VOLUME_UP:
@@ -349,6 +382,11 @@ class PlayerView(ft.Container):
             self.premute_volume = None  # moving the volume ends a mute
         self.video.volume = volume
         self._refresh()
+
+    def _set_help(self, visible: bool) -> None:
+        self.help_card.visible = visible
+        with contextlib.suppress(RuntimeError):  # not on screen
+            self.help_card.update()
 
     def _refresh(self) -> None:
         with contextlib.suppress(RuntimeError):  # not on screen
