@@ -28,6 +28,22 @@ def checking_note(left: int) -> str:
     return f"{CHECKING} {left} still to check." if left else CHECKING
 
 
+async def all_live_channels(catalogue: Catalogue) -> list[LiveChannel]:
+    """Every live channel, read one category page at a time from the local cache (rule 3)."""
+    found: list[LiveChannel] = []
+    for cat in await catalogue.categories("live"):
+        offset = 0
+        while True:
+            page = await catalogue.items_in_category(
+                "live", cat.category_id, limit=PAGE, offset=offset
+            )
+            found += [c for c in page if isinstance(c, LiveChannel)]
+            if len(page) < PAGE:
+                break
+            offset += PAGE
+    return list({c.stream_id: c for c in found}.values())
+
+
 @dataclass
 class FootballResult:
     channels: list[LiveChannel] = field(default_factory=list)
@@ -92,18 +108,7 @@ class FootballNow:
         return FootballResult(checked.live, checked.unchecked, checked.busy, len(cands))
 
     async def _all_channels(self) -> list[LiveChannel]:
-        found: list[LiveChannel] = []
-        for cat in await self._catalogue.categories("live"):
-            offset = 0
-            while True:
-                page = await self._catalogue.items_in_category(
-                    "live", cat.category_id, limit=PAGE, offset=offset
-                )
-                found += [c for c in page if isinstance(c, LiveChannel)]
-                if len(page) < PAGE:
-                    break
-                offset += PAGE
-        return list({c.stream_id: c for c in found}.values())
+        return await all_live_channels(self._catalogue)
 
     async def _now_playing(self, channels: list[LiveChannel]) -> dict[str, Programme | None]:
         guide = self._guide()

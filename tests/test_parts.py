@@ -21,6 +21,7 @@ def test_rail_lists_the_sections_and_marks_the_open_one() -> None:
     assert [d.label for d in rail.destinations] == [
         "Live TV",
         "Guide",
+        "Sports",
         "Movies",
         "Series",
         "Search",

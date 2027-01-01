@@ -35,7 +35,8 @@ PROBE_BYTES = 4096
 _WORDS = (
     "football|soccer|premier league|champions league|europa league|conference league|"
     "la liga|laliga|serie a|bundesliga|ligue 1|eredivisie|scottish premiership|"
-    "efl|championship|fa cup|carabao cup|copa del rey|world cup|euro 20\\d\\d|"
+    "efl|efl championship|sky bet championship|fa cup|carabao cup|copa del rey|world cup|"
+    "euro 20\\d\\d|"
     "super cup|nations league"
 )
 FOOTBALL = re.compile(rf"\b(?:{_WORDS})\b", re.IGNORECASE)

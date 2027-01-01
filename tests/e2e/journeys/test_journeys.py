@@ -102,3 +102,13 @@ def test_guide_tab_shows_programmes_and_plays_a_channel(
     expect(page.get_by_text("Demo Bulletin").first).to_be_visible()
     page.keyboard.press("Enter")  # OK on the selected programme plays its channel
     wait_until_playing(page)
+
+
+def test_sports_tab_opens_and_says_when_the_guide_has_no_football(
+    page: Page, login: tuple[str, str, str]
+) -> None:
+    sign_in(page, *login)
+    open_section(page, "Sports")
+    expect(
+        page.get_by_text("No football found in the guide for the next two days.")
+    ).to_be_visible()

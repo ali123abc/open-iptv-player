@@ -59,6 +59,9 @@ The apps are not code-signed yet, so the first launch needs one extra step:
   `xattr -dr com.apple.quarantine "/Applications/Open IPTV Player.app"`.
 - **Windows:** when SmartScreen appears, click **More info**, then **Run anyway**.
 
+On a Mac, `bash scripts/install-mac.sh` does the download, install and the step above in
+one go (details in [docs/install.md](docs/install.md)).
+
 Full steps, updating and uninstalling: [docs/install.md](docs/install.md).
 
 ## Status
