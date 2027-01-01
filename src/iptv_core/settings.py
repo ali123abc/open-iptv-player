@@ -37,6 +37,10 @@ class Settings(BaseModel):
     """Newest release already announced, so each one is shown once."""
     autoplay_next: bool = True
     """Start the next episode a few seconds after one ends (cancellable)."""
+    audio_language: str = ""
+    """Preferred audio language key (``iptv_core.languages``); empty leaves it to the player."""
+    subtitle_language: str = ""
+    """Preferred subtitle language key, ``off`` for none, or empty for the player's choice."""
     theme: str = "late_show"
     """Key of the chosen theme (ADR 0013). The app falls back if it doesn't know it."""
 
