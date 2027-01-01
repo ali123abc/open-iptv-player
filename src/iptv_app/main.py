@@ -129,8 +129,9 @@ class App:
             self.mini = view
             self.page.update()
             return
-        self._drop_mini()  # a full screen or a new screen replaces the small window
-        self.page.controls.clear()
+        if isinstance(view, PlayerView):
+            self._drop_mini()  # a full size stream replaces the small one (OneStream releases it)
+        self.page.controls.clear()  # other screens leave the small window where it is
         self.page.add(view)
 
     def _drop_mini(self) -> None:
@@ -829,9 +830,9 @@ class App:
     async def back_to_home(self) -> None:
         self._stop_switcher()
         self.detail_view = None
-        await self.streams.close()
-        self._drop_mini()
-        await self._resume_downloads()
+        if self.mini is None:  # a small window keeps its stream (and the downloads paused)
+            await self.streams.close()
+            await self._resume_downloads()
         if self.home is not None:
             self.show(self.home)
         if isinstance(self.section.content, VodView):
