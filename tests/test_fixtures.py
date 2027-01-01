@@ -139,3 +139,32 @@ def test_team_channels_find_club_channels_and_their_next_match() -> None:
     assert [(t.team, t.channel.stream_id) for t in found] == [("Aston Villa", 9)]
     assert found[0].next_match is not None and found[0].next_match.start == NOW + 3 * H
     assert team_channels([villa], fixtures, NOW + 100 * H) == []
+
+
+def test_other_sports_and_vague_titles_are_not_football() -> None:
+    """What Ali's Mac showed: golf, radio, numbered channels and classics were let in."""
+    found = upcoming(
+        {
+            A.name: [
+                prog("Abu Dhabi Championship: Giorno 4", -1),
+                prog("PGA Championship: Day 1", -1),
+                prog("Premiere 2", -1, desc="Football from the Bundesliga"),
+                prog("Bayern M. - Inter 2010 \u2014 2010, Finale", -1, desc="Champions League"),
+                prog("90 in 60 \u2014 UEFA Champions League", 1),
+                prog("BBC Radio Suffolk Sport", 1, desc="Football commentary"),
+                prog("All Elite Wrestling", 1, desc="football fans"),
+                prog("Northgate v Seaview", 1, desc="Live Premier League football"),
+            ]
+        },
+        [A],
+        NOW,
+        NOW + 24 * H,
+    )
+    assert [f.label for f in found] == ["Northgate v Seaview"]
+    assert found[0].competition == "Premier League"
+
+
+def test_competition_is_a_recognised_name_or_football() -> None:
+    assert read_title("EFL Championship: A v B")[2] == "EFL Championship"
+    assert read_title("Sky Bet Championship: A v B")[2] == "EFL Championship"
+    assert read_title("Some Show: A v B", "soccer")[2] == "Football"

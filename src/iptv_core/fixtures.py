@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from iptv_core.epg import Programme
-from iptv_core.football import FOOTBALL, NOT_LIVE, is_football
+from iptv_core.football import FOOTBALL, NOT_LIVE
 from iptv_core.models import LiveChannel
 
 KICKOFF_SLACK = 600.0  # listings of one match may differ by this many seconds
@@ -25,6 +25,45 @@ _TEAMS = re.compile(
 # A prefix such as "Premier League:" or "Football - " in front of the teams.
 _PREFIX = re.compile(r"^(?P<comp>[^:]{3,40}):\s*(?P<rest>.+)$")
 _NOISE = re.compile(r"\b(?:live|hd|fhd|uhd|4k|football|soccer)\b|[\[\(].*?[\]\)]", re.IGNORECASE)
+
+
+# Competitions worth a tile, in the order shown: (name shown, words that mean it).
+COMPETITIONS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+    (name, re.compile(rf"\b(?:{words})\b", re.IGNORECASE))
+    for name, words in (
+        ("Premier League", "premier league"),
+        ("Champions League", "champions league"),
+        ("Europa League", "europa league"),
+        ("Conference League", "conference league"),
+        ("EFL Championship", "efl championship|sky bet championship"),
+        ("EFL", "efl"),
+        ("FA Cup", "fa cup"),
+        ("Carabao Cup", "carabao cup"),
+        ("Scottish Premiership", "scottish premiership"),
+        ("La Liga", "la liga|laliga|copa del rey"),
+        ("Serie A", "serie a"),
+        ("Bundesliga", "bundesliga"),
+        ("Ligue 1", "ligue 1"),
+        ("Eredivisie", "eredivisie"),
+        ("World Cup", "world cup"),
+        ("Euros", r"euro 20\d\d"),
+        ("Nations League", "nations league"),
+        ("Super Cup", "super cup"),
+    )
+)
+OTHER_SPORT = re.compile(
+    r"\b(?:golf|pga|lpga|tennis|atp|wta|rugby|cricket|wrestling|wwe|aew|nba|nfl|nhl|mlb|"
+    r"racing|formula|f1|motogp|darts|snooker|boxing|ufc|mma|basketball|baseball|"
+    r"hockey|cycling|athletics|swimming|radio)\b",
+    re.IGNORECASE,
+)
+SHOW_TITLE = re.compile(r"\b\d+ in \d+\b", re.IGNORECASE)  # "90 in 60": a round-up show
+OLD_YEAR = re.compile(r"\b(?:19\d\d|20[01]\d|202[0-5])\b")  # a past year in a title: a replay
+
+
+def competition_of(text: str) -> str | None:
+    """The recognised competition named in ``text``, or ``None``."""
+    return next((name for name, pattern in COMPETITIONS if pattern.search(text)), None)
 
 
 @dataclass(frozen=True)
@@ -66,15 +105,17 @@ def read_title(title: str, description: str | None = None) -> tuple[str | None, 
     home = away = None
     if found:
         home, away = _clean(found["home"]), _clean(found["away"])
-        if not home or not away or len(home) > 40 or len(away) > 40:
+        if (
+            not home
+            or not away
+            or len(home) > 40
+            or len(away) > 40
+            or FOOTBALL.search(home)
+            or FOOTBALL.search(away)
+        ):
             home = away = None
-    league = FOOTBALL.search(f"{competition} {title} {description or ''}")
-    if league and (not competition or competition.lower() in ("football", "soccer")):
-        competition = league.group(0)
-    competition = _clean(competition)
-    if competition.islower() or competition.isupper():
-        competition = competition.title()
-    return home, away, competition or "Football"
+    known = competition_of(f"{competition} {title} {description or ''}")
+    return home, away, known or "Football"
 
 
 def _key(home: str | None, away: str | None, title: str) -> str:
@@ -85,11 +126,20 @@ def _key(home: str | None, away: str | None, title: str) -> str:
 
 
 def is_match_programme(prog: Programme) -> bool:
-    """A football programme that is a live game, not a replay, highlights or a talk show."""
-    text = f"{prog.title} {prog.description or ''}"
-    if NOT_LIVE.search(prog.title):
+    """A football programme that is a live game, not a replay, highlights or another sport.
+
+    A title that names football itself is enough. One that only the description calls
+    football must read as "A v B", or a film or show that mentions the game would pass.
+    """
+    title = prog.title
+    if any(r.search(title) for r in (NOT_LIVE, OTHER_SPORT, OLD_YEAR, SHOW_TITLE)):
         return False
-    return is_football(prog.title) or bool(FOOTBALL.search(text))
+    if FOOTBALL.search(title):
+        return True
+    if not FOOTBALL.search(prog.description or "") or OTHER_SPORT.search(prog.description or ""):
+        return False
+    home, away, _ = read_title(title, prog.description)
+    return home is not None and away is not None
 
 
 @dataclass
