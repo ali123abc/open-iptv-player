@@ -113,7 +113,7 @@ jobs:
           # The attempt number keeps a re-run from replacing an earlier run's download.
           name: open-iptv-player-${{ matrix.target }}-${{ github.run_attempt }}
           path: dist/*
-          retention-days: 14
+          retention-days: 7
       - name: Comment the download link on the PR
         if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
