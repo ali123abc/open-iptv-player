@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.1.0](https://github.com/ali123abc/open-iptv-player/compare/open-iptv-player-v1.0.0...open-iptv-player-v1.1.0) (2027-01-02)
+
+
+### Features
+
+* **app:** Guide tab with a two-hour channel grid, remote keys and play-from-guide ([#137](https://github.com/ali123abc/open-iptv-player/issues/137)) ([52d5f2a](https://github.com/ali123abc/open-iptv-player/commit/52d5f2a99d9b58626026593dabdfc0afddd24cb5))
+* Copy details button in Settings About ([#179](https://github.com/ali123abc/open-iptv-player/issues/179)) ([feb2c2d](https://github.com/ali123abc/open-iptv-player/commit/feb2c2dc468955f5453d47e577653a97eeb6be3b))
+* core downloader for offline films and episodes ([#132](https://github.com/ali123abc/open-iptv-player/issues/132)) ([073512a](https://github.com/ali123abc/open-iptv-player/commit/073512ab653ec0f3384ebae4775e1e335aa2bcde))
+* **core:** guide programmes for a time window across many channels ([#136](https://github.com/ali123abc/open-iptv-player/issues/136)) ([52e62e6](https://github.com/ali123abc/open-iptv-player/commit/52e62e656074bf0d91a8733cdb2bc737b8a25930))
+* Delete all finished downloads and a free space line on the Downloads screen ([#183](https://github.com/ali123abc/open-iptv-player/issues/183)) ([56f947a](https://github.com/ali123abc/open-iptv-player/commit/56f947ad9dc98dce5eca44d4a0bf071a864ae0d4))
+* download a whole season or series ([#139](https://github.com/ali123abc/open-iptv-player/issues/139)) ([f20bd29](https://github.com/ali123abc/open-iptv-player/commit/f20bd2930b09d536a304d84ceeb9c7c9642d0ec7))
+* Downloads screen and Download buttons ([#133](https://github.com/ali123abc/open-iptv-player/issues/133)) ([cdc5545](https://github.com/ali123abc/open-iptv-player/commit/cdc55459ff0dab5c281b82489552d4fcf87f055d))
+* Mac install script that fetches the latest release and clears the download mark ([#165](https://github.com/ali123abc/open-iptv-player/issues/165)) ([2817c5e](https://github.com/ali123abc/open-iptv-player/commit/2817c5e96be209a651ecba630b7ff43aa974966d))
+* mark a film or episode as watched or unwatched ([#168](https://github.com/ali123abc/open-iptv-player/issues/168)) ([48353d5](https://github.com/ali123abc/open-iptv-player/commit/48353d5fdb5d758f7a5af00d2054fd71db488095))
+* preferred audio and subtitle language in Settings ([#124](https://github.com/ali123abc/open-iptv-player/issues/124)) ([51e50bb](https://github.com/ali123abc/open-iptv-player/commit/51e50bb0b99c035cef88cd1399cb58672d377e0f))
+* press ? or F1 in the player for a list of keyboard shortcuts ([#180](https://github.com/ali123abc/open-iptv-player/issues/180)) ([afd1e30](https://github.com/ali123abc/open-iptv-player/commit/afd1e30b1e833ccf16bd0f2851596ca84a200c5d))
+* remove channels, movies and series from Recently watched ([#122](https://github.com/ali123abc/open-iptv-player/issues/122)) ([9845210](https://github.com/ali123abc/open-iptv-player/commit/9845210a3295b3159af39efd2b21611116f79e6d))
+
+
+### Bug Fixes
+
+* guide matches each channel by stream id, not by name ([#173](https://github.com/ali123abc/open-iptv-player/issues/173)) ([f32a299](https://github.com/ali123abc/open-iptv-player/commit/f32a299d9b70591433e0cb4570e7664901e05519))
+* guide stops retrying a failing source every launch and never shows another source's guide ([#169](https://github.com/ali123abc/open-iptv-player/issues/169)) ([6fb48fa](https://github.com/ali123abc/open-iptv-player/commit/6fb48fa5a010ec6ca70811b2fc938ce5cb7e2597))
+
+
+### Documentation
+
+* feasibility notes for the mini player and live pause and rewind ([#178](https://github.com/ali123abc/open-iptv-player/issues/178)) ([e65be4d](https://github.com/ali123abc/open-iptv-player/commit/e65be4d76da09833e059c06a20943d037fc40ea2))
+* record what we learned about the account's guide data ([#170](https://github.com/ali123abc/open-iptv-player/issues/170)) ([b548310](https://github.com/ali123abc/open-iptv-player/commit/b54831094bfba0bfbde0e8ad42762cf91d4a8f3e))
+
 ## [1.0.0](https://github.com/ali123abc/open-iptv-player/compare/open-iptv-player-v0.3.0...open-iptv-player-v1.0.0) (2026-12-22)
 
 
