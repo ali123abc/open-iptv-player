@@ -134,3 +134,67 @@ async def test_series_download_season_and_all(client: XtreamClient, api: Any) ->
     )
     await plain.start()
     assert plain.download_season.visible is False
+
+
+async def test_delete_all_asks_first_keeps_going_after_a_failure_and_refreshes() -> None:
+    rows = [
+        Download("movie:1", "movie", 1, "mp4", "A", "done", 1, 1, None, None),  # type: ignore[arg-type]
+        Download("movie:2", "movie", 2, "mp4", "B", "done", 1, 1, None, None),  # type: ignore[arg-type]
+        Download("movie:3", "movie", 3, "mp4", "C", "downloading", 1, 9, None, None),  # type: ignore[arg-type]
+    ]
+    removed: list[str] = []
+
+    async def load() -> list[Download]:
+        return list(rows)
+
+    async def remove(key: str) -> None:
+        if key == "movie:1":
+            raise OSError("stuck")  # the first fails, the second must still go
+        removed.append(key)
+        rows[:] = [r for r in rows if r.key != key]
+
+    async def noop(*_: Any) -> None: ...
+
+    view = DownloadsView(load, noop, remove, noop)
+    await view.start()
+    assert view.delete_all.visible is True and view.confirm.visible is False
+    await cast(Any, view.delete_all.on_click)(None)
+    assert view.confirm.visible and "2 finished downloads" in str(view.confirm_text.value)
+    cancel = cast(ft.OutlinedButton, view.confirm.controls[2])
+    await cast(Any, cancel.on_click)(None)  # cancel removes nothing
+    assert removed == [] and view.confirm.visible is False and view.delete_all.visible is True
+
+    await cast(Any, view.delete_all.on_click)(None)
+    yes = cast(ft.FilledButton, view.confirm.controls[1])
+    await cast(Any, yes.on_click)(None)
+    assert removed == ["movie:2"]  # the unfinished one is never touched
+    assert view.confirm.visible is False
+
+
+async def test_delete_all_button_hidden_without_finished_items() -> None:
+    async def load() -> list[Download]:
+        return [item("downloading", 1, 9)]
+
+    async def noop(*_: Any) -> None: ...
+
+    view = DownloadsView(load, noop, noop, noop)
+    await view.start()
+    assert view.delete_all.visible is False and view.confirm.visible is False
+
+
+async def test_free_space_line(tmp_path: Any) -> None:
+    from iptv_app.views.downloads import free_bytes
+
+    async def load() -> list[Download]:
+        return []
+
+    async def noop(*_: Any) -> None: ...
+
+    view = DownloadsView(load, noop, noop, noop, tmp_path)
+    await view.start()
+    assert view.free.visible and str(view.free.value).startswith("Free space: ")
+    assert free_bytes(tmp_path / "not-made-yet") is not None  # falls back to its parent
+    assert free_bytes(None) is None
+    hidden = DownloadsView(load, noop, noop, noop)
+    await hidden.start()
+    assert hidden.free.visible is False
