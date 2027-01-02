@@ -189,7 +189,11 @@ class App:
             on_open=self.open_title,
         )
         self.downloads_view = DownloadsView(
-            self._list_downloads, self._play_download, self._remove_download, self._retry_download
+            self._list_downloads,
+            self._play_download,
+            self._remove_download,
+            self._retry_download,
+            downloads_folder(),
         )
         settings = SettingsView(
             self.settings.theme,

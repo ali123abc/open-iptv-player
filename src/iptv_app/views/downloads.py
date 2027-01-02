@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import contextlib
+import logging
+import shutil
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 import flet as ft
 
 from iptv_app.theme import metrics
 from iptv_core.downloads import Download
+
+log = logging.getLogger(__name__)
 
 EMPTY = "Nothing downloaded yet. Open a film or an episode and choose Download."
 ONE_STREAM_NOTE = "Downloads pause while you watch, because most lines allow only one stream."
@@ -22,6 +27,16 @@ def format_size(num: int) -> str:
             return f"{size:.0f} {unit}" if unit in ("B", "KB") else f"{size:.1f} {unit}"
         size /= 1024
     return f"{size:.1f} GB"  # unreachable; keeps the type checker content
+
+
+def free_bytes(folder: Path | None) -> int | None:
+    """Free space on the disk that holds ``folder``, or None when it cannot be read."""
+    if folder is None:
+        return None
+    try:
+        return shutil.disk_usage(folder if folder.exists() else folder.parent).free
+    except OSError:
+        return None
 
 
 def status_line(item: Download) -> str:
@@ -43,8 +58,24 @@ class DownloadsView(ft.Container):
         on_play: Callable[[Download], Awaitable[None]],
         on_remove: Callable[[str], Awaitable[None]],
         on_retry: Callable[[str], Awaitable[None]],
+        folder: Path | None = None,
     ) -> None:
         self.load, self.on_play, self.on_remove, self.on_retry = load, on_play, on_remove, on_retry
+        self.folder = folder
+        self._finished: list[str] = []
+        self.free = ft.Text(color=ft.Colors.ON_SURFACE_VARIANT, visible=False)
+        self.delete_all = ft.OutlinedButton(
+            "Delete all finished", icon=ft.Icons.DELETE_SWEEP, on_click=self._ask, visible=False
+        )
+        self.confirm_text = ft.Text()
+        self.confirm = ft.Row(
+            [
+                self.confirm_text,
+                ft.FilledButton("Yes, delete", on_click=self._delete_all),
+                ft.OutlinedButton("Cancel", on_click=self._cancel),
+            ],
+            visible=False,
+        )
         self.items = ft.ListView(expand=True)
         self.empty = ft.Text(EMPTY, color=ft.Colors.ON_SURFACE_VARIANT)
         super().__init__(
@@ -52,6 +83,9 @@ class DownloadsView(ft.Container):
                 [
                     ft.Text("Downloads", theme_style=ft.TextThemeStyle.HEADLINE_LARGE),
                     ft.Text(ONE_STREAM_NOTE, color=ft.Colors.ON_SURFACE_VARIANT),
+                    self.free,
+                    self.delete_all,
+                    self.confirm,
                     self.empty,
                     self.items,
                 ],
@@ -69,6 +103,37 @@ class DownloadsView(ft.Container):
         downloads = await self.load()
         self.items.controls = [self._row(d) for d in downloads]
         self.empty.visible = not downloads
+        self._finished = [d.key for d in downloads if d.status == "done"]
+        self.delete_all.visible = bool(self._finished) and not self.confirm.visible
+        if not self._finished:
+            self.confirm.visible = False
+        free = free_bytes(self.folder)
+        self.free.visible = free is not None
+        self.free.value = f"Free space: {format_size(free)}" if free is not None else ""
+        with contextlib.suppress(RuntimeError):  # not on screen
+            self.update()
+
+    async def _ask(self, _: ft.Event[ft.OutlinedButton]) -> None:
+        count = len(self._finished)
+        self.confirm_text.value = f"Delete {count} finished download{'s' if count != 1 else ''}?"
+        self.confirm.visible, self.delete_all.visible = True, False
+        self._redraw()
+
+    async def _cancel(self, _: ft.Event[ft.OutlinedButton]) -> None:
+        self.confirm.visible = False
+        await self.refresh()
+
+    async def _delete_all(self, _: ft.Event[ft.FilledButton]) -> None:
+        """Remove each finished download; one failing never stops the rest."""
+        self.confirm.visible = False
+        for key in list(self._finished):
+            try:
+                await self.on_remove(key)
+            except Exception as exc:  # a stuck file must not leave the others behind
+                log.warning("Could not delete a download: %s", type(exc).__name__)
+        await self.refresh()
+
+    def _redraw(self) -> None:
         with contextlib.suppress(RuntimeError):  # not on screen
             self.update()
 
